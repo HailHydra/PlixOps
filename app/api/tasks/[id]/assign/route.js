@@ -53,7 +53,7 @@ export async function POST(request, context) {
         if (editorId && (!editor || !["edit", "video"].includes(editor.role) || editor.isTeamLead)) {
           throw new Error("Select a valid editing team member");
         }
-        if (!["editing_queue", "editing_in_progress", "changes_requested", "approval_pending"].includes(current.state)) {
+        if (!["editing_queue", "editing_in_progress", "changes_requested", "performance_changes_requested", "approval_pending"].includes(current.state)) {
           throw new Error("Editors can only be assigned after script approval");
         }
 

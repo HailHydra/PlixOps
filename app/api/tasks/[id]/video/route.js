@@ -2,12 +2,24 @@ import { NextResponse } from "next/server";
 import { transitionTask } from "@/lib/workflow/engine";
 import { mutateState } from "@/lib/store/unified-store";
 import { saveReviewVideo, deleteReviewVideo } from "@/lib/video/storage";
+import { getServerSession } from "@/lib/auth/session";
 
 export const runtime = "nodejs";
 
 export async function POST(request, context) {
   let asset = null;
   try {
+    const sessionUser = await getServerSession();
+    if (!sessionUser) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+    }
+    if (!["edit", "video"].includes(sessionUser.role)) {
+      return NextResponse.json(
+        { error: "Only Video Team members and editing managers can submit video cuts." },
+        { status: 403 }
+      );
+    }
+
     const { id } = await context.params;
     const contentType = request.headers.get("content-type") || "";
 
@@ -43,13 +55,17 @@ export async function POST(request, context) {
       if (index === -1) throw new Error(`Task ${id} not found`);
 
       const current = tasks[index];
+      if (!["editing_queue", "editing_in_progress", "changes_requested", "performance_changes_requested"].includes(current.state)) {
+        throw Object.assign(new Error("This task is not awaiting a Video Team cut."), { status: 409 });
+      }
       const version = Math.max(0, ...(current.versions || []).map((item) => Number(item.number) || 0)) + 1;
+      const actorName = sessionUser.name || "Video Team";
 
       let updated = transitionTask(
         current,
         "approval_pending",
-        "Video Editor",
-        `Submitted video cut v${version} for Brand review.`
+        actorName,
+        `Submitted video cut v${version} to the Brand Team review queue.`
       );
 
       updated.videoLink = videoUrl;
@@ -75,18 +91,29 @@ export async function POST(request, context) {
         id: `appr-vid-${Date.now()}`,
         type: "video",
         status: "pending",
-        requestedBy: "Video Editor",
+        requestedBy: actorName,
+        requestedById: sessionUser.id,
+        targetTeam: "brand",
         comment,
         requestedAt: new Date().toISOString(),
       });
 
+      updated.performanceChangeRequests = (updated.performanceChangeRequests || []).map((request) =>
+        request.status === "pending"
+          ? { ...request, status: "resubmitted", resubmittedAt: new Date().toISOString() }
+          : request
+      );
+
       tasks[index] = updated;
       return updated;
-    }, "Video Editor");
+    }, sessionUser.name || "Video Team");
 
     return NextResponse.json({ task: result });
   } catch (error) {
     if (asset) await deleteReviewVideo(asset).catch(() => {});
-    return NextResponse.json({ error: error.message || "Failed to submit video" }, { status: 500 });
+    return NextResponse.json(
+      { error: error.message || "Failed to submit video" },
+      { status: error.status || 500 }
+    );
   }
 }

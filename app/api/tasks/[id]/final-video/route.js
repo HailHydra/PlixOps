@@ -5,7 +5,10 @@ import { deliverFinalVideo } from "@/lib/workflow/video-delivery";
 
 export async function POST(request, context) {
   try {
-    const user = (await getServerSession()) || { id: "usr-pritam", name: "Pritam", role: "video" };
+    const user = await getServerSession();
+    if (!user) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+    }
     const { id } = await context.params;
     const body = await request.json();
 
