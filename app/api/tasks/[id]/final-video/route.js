@@ -14,26 +14,13 @@ export async function POST(request, context) {
       return NextResponse.json({ error: "Only the Video Team can deliver the final approved video." }, { status: 403 });
     }
     const { id } = await context.params;
-    await request.json().catch(() => ({}));
+    const body = await request.json();
 
     const { result } = await mutateState(async ({ tasks }) => {
       const index = tasks.findIndex((task) => task.id === id);
       if (index === -1) throw Object.assign(new Error("Brief not found."), { status: 404 });
       const current = tasks[index];
-      const latestArchivedRevision = [...(current.versions || [])]
-        .sort((left, right) => (Number(right.number) || 0) - (Number(left.number) || 0))
-        .find((version) => version.driveArchive?.status === "archived" && version.driveArchive.webViewLink);
-      const approvedVideoUrl = current.finalVideoArchive?.webViewLink ||
-        current.driveArchive?.webViewLink ||
-        latestArchivedRevision?.driveArchive?.webViewLink ||
-        current.videoLink;
-      if (!approvedVideoUrl) {
-        throw Object.assign(
-          new Error("The approved video is not available in Google Drive yet. Wait for the archive retry and try again."),
-          { status: 409 }
-        );
-      }
-      const updated = deliverFinalVideo(current, { finalVideoUrl: approvedVideoUrl }, user);
+      const updated = deliverFinalVideo(current, body, user);
       const finalVideoArchive = await archiveApprovedFinalVideo({
         taskId: updated.id,
         taskTitle: updated.title,

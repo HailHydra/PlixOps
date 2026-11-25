@@ -15,7 +15,7 @@ import {
   TEAM_VISIBLE_STATES,
   shouldRouteDirectlyToVideo,
 } from "@/lib/workflow/constants";
-import { MAX_REVIEW_VIDEO_MB, PERMANENT_FINAL_VIDEO_FOLDER_URL } from "@/lib/video/constants";
+import { MAX_REVIEW_VIDEO_MB } from "@/lib/video/constants";
 import plixProductsCatalog from "@/data/plix-products.json";
 import { computePipelineMetrics, transitionTask } from "@/lib/workflow/engine";
 import {
@@ -2081,14 +2081,6 @@ function Drawer({
                   </div>
 
                   <VideoRevisionHistory task={task} title="All Submitted Revisions" />
-                  <a
-                    className="permanent-video-folder-link"
-                    href={PERMANENT_FINAL_VIDEO_FOLDER_URL}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Permanent approved-video folder <ExternalLink size={13} />
-                  </a>
                   {task.finalVideoArchive?.status === "archived" && task.finalVideoArchive.webViewLink && (
                     <DrawerAssetLink href={task.finalVideoArchive.webViewLink} label="Open permanently archived final video" />
                   )}
@@ -3265,12 +3257,12 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
     }
   };
 
-  const handleSubmitFinalVideo = async (task) => {
+  const handleSubmitFinalVideo = async (task, finalVideoUrl) => {
     try {
       const response = await fetch(`/api/tasks/${encodeURIComponent(task.id)}/final-video`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
+        body: JSON.stringify({ finalVideoUrl }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not send the final video link.");
