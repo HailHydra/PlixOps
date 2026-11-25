@@ -104,3 +104,19 @@ plix-unified-ops/
    └── Delivered to: Live in Market ("published") + Full Pipeline Completion
 ```
 
+---
+
+## Google Drive Video Iteration Archive
+
+Every uploaded or revised Video Team cut is logged as a separate version in the configured Drive folder. The dashboard records the Drive file ID, archive link, version number, submission time, and last access time.
+
+Configure one authentication method:
+
+- OAuth web client JSON: save it as the ignored file `credentials/google-oauth-client.json`, register `http://localhost:4500/api/integrations/google-drive/callback` as an authorized redirect URI, sign in as an administrator, and visit `http://localhost:4500/api/integrations/google-drive/authorize` once. The encrypted transport response is reduced to a server-only refresh token in `credentials/google-drive-token.json`; neither credential file is committed.
+- OAuth environment variables: set `GOOGLE_DRIVE_CLIENT_ID`, `GOOGLE_DRIVE_CLIENT_SECRET`, and `GOOGLE_DRIVE_REFRESH_TOKEN` with the `https://www.googleapis.com/auth/drive` scope.
+- Service account: `GOOGLE_SERVICE_ACCOUNT_FILE`; share the archive folder with the service-account email. Set `GOOGLE_DELEGATED_USER` when Workspace domain delegation is used.
+
+The default archive folder is `1SbUwleFrdn97JNOZR4wA4W5c02vlK1yT` and can be overridden with `GOOGLE_DRIVE_VIDEO_ARCHIVE_FOLDER_ID`.
+
+Retention maintenance runs automatically during authenticated dashboard activity and after video submissions. After 15 days without playback/access, the Drive file is moved to Trash and its local cache is removed; iteration metadata remains in the task log. A scheduler can also call `POST /api/maintenance/video-archives` with the `x-cron-secret` header matching `VIDEO_ARCHIVE_CRON_SECRET`.
+

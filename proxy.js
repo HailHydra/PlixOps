@@ -30,5 +30,7 @@ export function proxy(request) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  // API routes perform their own authentication and validation. Excluding
+  // them also avoids Proxy's 10 MB request-body buffer truncating video cuts.
+  matcher: ["/((?!api|_next/static|_next/image|favicon.ico).*)"],
 };

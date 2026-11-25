@@ -3,6 +3,7 @@ import { CreateBriefSchema } from "@/lib/workflow/contracts";
 import { filterTasksForUser, initializeBrief } from "@/lib/workflow/engine";
 import { getState, mutateState } from "@/lib/store/unified-store";
 import { getServerSession } from "@/lib/auth/session";
+import { scheduleVideoArchiveCleanup } from "@/lib/video/archive-maintenance";
 
 export async function GET(request) {
   try {
@@ -10,6 +11,7 @@ export async function GET(request) {
     if (!sessionUser) {
       return NextResponse.json({ error: "Authentication required" }, { status: 401 });
     }
+    scheduleVideoArchiveCleanup();
 
     const state = await getState();
     const visibleTasks = filterTasksForUser(state.tasks, sessionUser);
@@ -30,8 +32,10 @@ export async function GET(request) {
 export async function POST(request) {
   try {
     const body = await request.json();
-    if (!body.title && body.hookName) {
-      body.title = body.hookName;
+    if (!body.title) {
+      body.title = String(body.hookName || "").trim() ||
+        [body.product, body.contentType].filter(Boolean).join(" — ") ||
+        "Brand brief";
     }
     const parsed = CreateBriefSchema.safeParse(body);
     if (!parsed.success) {

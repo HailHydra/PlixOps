@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { transitionTask } from "@/lib/workflow/engine";
 import { mutateState } from "@/lib/store/unified-store";
-import { saveReviewVideo, deleteReviewVideo } from "@/lib/video/storage";
+import { saveReviewVideo, deleteReviewVideo, readReviewVideo } from "@/lib/video/storage";
+import { archiveLinkedVideo, archiveUploadedVideo } from "@/lib/video/drive-archive";
+import { scheduleVideoArchiveCleanup } from "@/lib/video/archive-maintenance";
 import { getServerSession } from "@/lib/auth/session";
 
 export const runtime = "nodejs";
@@ -60,6 +62,24 @@ export async function POST(request, context) {
       }
       const version = Math.max(0, ...(current.versions || []).map((item) => Number(item.number) || 0)) + 1;
       const actorName = sessionUser.name || "Video Team";
+      let driveArchive;
+      if (asset) {
+        const { bytes } = await readReviewVideo(asset);
+        driveArchive = await archiveUploadedVideo({
+          taskId: current.id,
+          taskTitle: current.title,
+          version,
+          asset,
+          bytes,
+        });
+      } else {
+        driveArchive = await archiveLinkedVideo({
+          taskId: current.id,
+          taskTitle: current.title,
+          version,
+          videoUrl,
+        });
+      }
 
       let updated = transitionTask(
         current,
@@ -71,6 +91,7 @@ export async function POST(request, context) {
       updated.videoLink = videoUrl;
       updated.videoAsset = asset;
       updated.aspectRatio = aspectRatio;
+      updated.driveArchive = { ...driveArchive, version };
 
       // Add to versions
       updated.versions = updated.versions || [];
@@ -83,6 +104,8 @@ export async function POST(request, context) {
         comment,
         status: "In review",
         submittedAt: new Date().toISOString(),
+        lastAccessedAt: new Date().toISOString(),
+        driveArchive,
       });
 
       // Add pending video approval
@@ -108,6 +131,7 @@ export async function POST(request, context) {
       return updated;
     }, sessionUser.name || "Video Team");
 
+    scheduleVideoArchiveCleanup();
     return NextResponse.json({ task: result });
   } catch (error) {
     if (asset) await deleteReviewVideo(asset).catch(() => {});

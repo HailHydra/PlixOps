@@ -8,7 +8,14 @@ import {
 } from "lucide-react";
 import PersonalSpace from "@/components/PersonalSpace";
 import FinalVideoForm from "@/components/FinalVideoForm";
-import { CATEGORY_ROUTING, CONTENT_TYPES_BY_BRIEF, FALLBACK_VIDEO_EDITOR, TEAM_VISIBLE_STATES } from "@/lib/workflow/constants";
+import {
+  CATEGORY_ROUTING,
+  CONTENT_TYPES_BY_BRIEF,
+  FALLBACK_VIDEO_EDITOR,
+  TEAM_VISIBLE_STATES,
+  shouldRouteDirectlyToVideo,
+} from "@/lib/workflow/constants";
+import { MAX_REVIEW_VIDEO_MB, PERMANENT_FINAL_VIDEO_FOLDER_URL } from "@/lib/video/constants";
 import plixProductsCatalog from "@/data/plix-products.json";
 import { computePipelineMetrics, transitionTask } from "@/lib/workflow/engine";
 import {
@@ -105,6 +112,20 @@ function sourceSheet(task) {
   return task.sourceSheet || task.source?.sheet || (briefType(task) === "ai" ? "AI Tracker Main" : "Work Plan");
 }
 
+function taskRecentTimestamp(task) {
+  const candidates = [
+    task.updatedAt,
+    task.brandBriefCreatedAt,
+    task.finalVideoSubmittedAt,
+    ...(task.activity || []).map((item) => item.at),
+    ...(task.approvals || []).flatMap((item) => [item.requestedAt, item.decidedAt]),
+    ...(task.versions || []).flatMap((item) => [item.submittedAt, item.decidedAt]),
+    ...(task.contentChangeRequests || []).map((item) => item.requestedAt),
+    ...(task.performanceChangeRequests || []).map((item) => item.requestedAt),
+  ];
+  return Math.max(0, ...candidates.map((value) => new Date(value || 0).getTime()).filter(Number.isFinite));
+}
+
 function dedupeUsers(users) {
   return [...new Map((users || []).map((user) => [user.id, user])).values()];
 }
@@ -149,6 +170,96 @@ function Status({ state }) {
   return <span className={`status ${meta.tone}`}><i />{meta.label}</span>;
 }
 
+function GoogleDriveIntegration() {
+  const [integration, setIntegration] = useState({ status: "not_connected", loading: true });
+
+  const loadStatus = async () => {
+    try {
+      const response = await fetch("/api/integrations/google-drive/status?verify=true", { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not load Google Drive status.");
+      setIntegration({ ...data, loading: false });
+    } catch (error) {
+      setIntegration({
+        status: "authorization_failed",
+        loading: false,
+        lastError: { message: error.message || "Could not load Google Drive status." },
+      });
+    }
+  };
+
+  useEffect(() => {
+    void loadStatus();
+  }, []);
+
+  const statusKey = integration.loading ? "connecting" : integration.status;
+  const statusMeta = {
+    not_connected: { label: "Not Connected", tone: "gray" },
+    connecting: { label: "Connecting", tone: "amber" },
+    connected: { label: "Connected", tone: "green" },
+    authorization_failed: { label: "Authorization Failed", tone: "rose" },
+  }[statusKey] || { label: "Not Connected", tone: "gray" };
+
+  const connect = () => {
+    setIntegration((current) => ({ ...current, status: "connecting", loading: false, lastError: null }));
+    window.location.assign("/api/integrations/google-drive/authorize");
+  };
+
+  return (
+    <section className="drive-integration-page">
+      <div className="page-head">
+        <div>
+          <span className="eyebrow">ADMIN INTEGRATIONS</span>
+          <h1>Google Drive Archive</h1>
+          <p>Secure OAuth connection for automatic video-iteration logging.</p>
+        </div>
+      </div>
+
+      <article className="drive-integration-card panel">
+        <div className="drive-integration-icon"><UploadCloud size={24} /></div>
+        <div className="drive-integration-copy">
+          <div className="drive-integration-heading">
+            <div>
+              <h2>Google Drive</h2>
+              <p>New and revised Video Team files are archived after submission.</p>
+            </div>
+            <span className={`status ${statusMeta.tone}`}><i />{statusMeta.label}</span>
+          </div>
+
+          {integration.lastError && (
+            <div className="drive-integration-error">
+              <strong>{integration.lastError.code || "GOOGLE_AUTHORIZATION_FAILED"}</strong>
+              <span>{integration.lastError.message}</span>
+            </div>
+          )}
+
+          <dl className="drive-integration-details">
+            <div><dt>OAuth client</dt><dd>{integration.clientConfigured ? "Configured" : "Missing"}</dd></div>
+            <div><dt>Refresh token</dt><dd>{integration.tokenStored ? "Stored securely" : "Not stored"}</dd></div>
+            <div>
+              <dt>Archive folder</dt>
+              <dd>
+                {integration.destination?.webViewLink ? (
+                  <a href={integration.destination.webViewLink} target="_blank" rel="noreferrer">{integration.destination.name || "Open folder"} <ExternalLink size={12} /></a>
+                ) : integration.destination?.id || "Not configured"}
+              </dd>
+            </div>
+            <div><dt>Write access</dt><dd>{integration.destination?.verified ? "Verified" : integration.connected ? "Not verified" : "Connect first"}</dd></div>
+          </dl>
+
+          <div className="drive-integration-actions">
+            <button className="button primary" onClick={connect} disabled={statusKey === "connecting"}>
+              <UploadCloud size={15} />
+              {integration.connected ? "Reconnect Google Drive" : statusKey === "connecting" ? "Connecting..." : "Connect Google Drive"}
+            </button>
+            <button className="button" onClick={loadStatus} disabled={integration.loading}>Refresh status</button>
+          </div>
+        </div>
+      </article>
+    </section>
+  );
+}
+
 function OwnerSelect({ task, writers, onChange, compact = false }) {
   return (
     <select
@@ -179,6 +290,220 @@ function EditorSelect({ task, editors, onChange, compact = false }) {
   );
 }
 
+function latestBrandVideoChangeRequest(task) {
+  return (task.approvals || []).find((approval) =>
+    approval.type === "video" &&
+    approval.status === "changes_requested" &&
+    approval.decisionComment
+  );
+}
+
+function isBrandBriefRecord(task) {
+  return task.origin === "brand_brief" || Boolean(
+    !task.sourceTaskId && task.creatorId && task.brandOwnerId
+  );
+}
+
+function referenceDisplayName(reference) {
+  try {
+    const url = new URL(reference);
+    const host = url.hostname.replace(/^www\./, "");
+    if (host.includes("instagram.com")) return "Open Instagram reference";
+    if (host.includes("facebook.com") || host.includes("meta.com")) return "Open Meta reference";
+    return `Open ${host} reference`;
+  } catch {
+    return reference;
+  }
+}
+
+function extractReferenceUrl(reference) {
+  return String(reference || "").match(/https?:\/\/[^\s|]+/i)?.[0] || null;
+}
+
+function CardReferences({ references = [] }) {
+  if (!references.length) return <span>No references attached</span>;
+  return (
+    <div className="card-reference-links">
+      {references.map((reference, index) => {
+        const href = extractReferenceUrl(reference);
+        return href ? (
+          <a
+            href={href}
+            target="_blank"
+            rel="noreferrer"
+            key={`${reference}-${index}`}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <ExternalLink size={11} />{referenceDisplayName(href)}
+          </a>
+        ) : (
+          <span key={`${reference}-${index}`}>{reference}</span>
+        );
+      })}
+    </div>
+  );
+}
+
+function buildTeamCommentHistory(task) {
+  const comments = [];
+  const add = ({ id, team, actor, label, iteration, comment, at }) => {
+    const text = String(comment || "").trim();
+    if (!text) return;
+    comments.push({ id, team, actor, label, iteration, comment: text, at });
+  };
+  const createdAt = task.brandBriefCreatedAt ||
+    (task.stageDurations || []).find((stage) => stage.stage === "brand_intake")?.startedAt ||
+    (task.activity || []).at(-1)?.at;
+
+  add({
+    id: "brand-brief-comment",
+    team: "Brand Team",
+    actor: "Brand Team",
+    label: "Original brief",
+    iteration: 1,
+    comment: task.summary,
+    at: createdAt,
+  });
+
+  const sourceComments = [
+    ["source-content", "Content Team", "Source campaign comment", task.sourceInputs?.contentComments],
+    ["source-video", "Video Team", "Source campaign comment", task.sourceInputs?.videoComments],
+    ["source-performance", "Performance Team", "Source campaign request", task.sourceInputs?.performanceComments],
+  ];
+  sourceComments.forEach(([id, team, label, comment]) => add({ id, team, label, comment }));
+  if (task.additionalComments !== task.sourceInputs?.performanceComments) {
+    add({
+      id: "performance-additional-comment",
+      team: "Performance Team",
+      actor: task.sourceInputs?.requestedBy,
+      label: "Additional-content request",
+      iteration: 1,
+      comment: task.additionalComments,
+      at: task.sourceInputs?.requestedAt,
+    });
+  }
+
+  const approvalComments = new Set();
+  const decisionComments = new Set();
+  const approvalIterations = { script: 0, video: 0 };
+  [...(task.approvals || [])]
+    .sort((left, right) => new Date(left.requestedAt || 0) - new Date(right.requestedAt || 0))
+    .forEach((approval) => {
+      const type = approval.type === "video" ? "video" : "script";
+      approvalIterations[type] += 1;
+      const iteration = approvalIterations[type];
+      const submittingTeam = type === "video" ? "Video Team" : "Content Team";
+      const assetLabel = type === "video" ? "Video" : "Script";
+      add({
+        id: `${approval.id || `${type}-${iteration}`}-submission`,
+        team: submittingTeam,
+        actor: approval.requestedBy,
+        label: `${assetLabel} submitted for approval`,
+        iteration,
+        comment: approval.comment,
+        at: approval.requestedAt,
+      });
+      if (approval.comment) approvalComments.add(`${type}:${String(approval.comment).trim()}`);
+      add({
+        id: `${approval.id || `${type}-${iteration}`}-decision`,
+        team: "Brand Team",
+        actor: approval.decidedBy,
+        label: approval.status === "changes_requested"
+          ? `${assetLabel} changes requested`
+          : `${assetLabel} approval decision`,
+        iteration,
+        comment: approval.decisionComment,
+        at: approval.decidedAt,
+      });
+      if (approval.decisionComment) decisionComments.add(`${type}:${String(approval.decisionComment).trim()}`);
+    });
+
+  [...(task.versions || [])]
+    .sort((left, right) => (Number(left.number) || 0) - (Number(right.number) || 0))
+    .forEach((version) => {
+      if (!approvalComments.has(`video:${String(version.comment || "").trim()}`)) {
+        add({
+          id: `${version.id}-comment`,
+          team: "Video Team",
+          actor: version.submittedBy,
+          label: "Video submitted for approval",
+          iteration: version.number,
+          comment: version.comment,
+          at: version.submittedAt,
+        });
+      }
+      if (!decisionComments.has(`video:${String(version.brandDecisionComment || "").trim()}`)) {
+        add({
+          id: `${version.id}-brand-decision`,
+          team: "Brand Team",
+          actor: version.decidedBy,
+          label: version.status === "Changes requested" ? "Video changes requested" : "Video approval decision",
+          iteration: version.number,
+          comment: version.brandDecisionComment,
+          at: version.decidedAt,
+        });
+      }
+    });
+
+  [...(task.contentChangeRequests || [])]
+    .sort((left, right) => new Date(left.requestedAt || 0) - new Date(right.requestedAt || 0))
+    .forEach((request, index) => add({
+      id: request.id || `content-change-${index}`,
+      team: "Video Team",
+      actor: request.requestedBy,
+      label: "Content changes requested",
+      iteration: index + 1,
+      comment: request.comment,
+      at: request.requestedAt,
+    }));
+
+  [...(task.performanceChangeRequests || [])]
+    .sort((left, right) => new Date(left.requestedAt || 0) - new Date(right.requestedAt || 0))
+    .forEach((request, index) => add({
+      id: request.id || `performance-change-${index}`,
+      team: "Performance Team",
+      actor: request.requestedBy,
+      label: "Video redo requested",
+      iteration: index + 1,
+      comment: request.comment,
+      at: request.requestedAt,
+    }));
+
+  return comments.sort((left, right) => new Date(right.at || 0) - new Date(left.at || 0));
+}
+
+function TeamCommentHistory({ task }) {
+  const comments = buildTeamCommentHistory(task);
+  return (
+    <section className="detail-section">
+      <div className="section-title">
+        <h3>All Team Comments</h3>
+        <span className="eyebrow">{comments.length} across all iterations</span>
+      </div>
+      {comments.length ? (
+        <div className="team-comment-history">
+          {comments.map((entry) => (
+            <article className="team-comment-entry" key={entry.id}>
+              <header>
+                <span className={`team-comment-team ${entry.team.toLowerCase().split(" ")[0]}`}>{entry.team}</span>
+                <span>{entry.label}{entry.iteration ? ` · Iteration ${entry.iteration}` : ""}</span>
+              </header>
+              <p>{entry.comment}</p>
+              {(entry.actor || entry.at) && (
+                <footer>
+                  {entry.actor || entry.team}{entry.at ? ` · ${formatDateTime(entry.at)}` : ""}
+                </footer>
+              )}
+            </article>
+          ))}
+        </div>
+      ) : (
+        <p className="muted">No comments have been added yet.</p>
+      )}
+    </section>
+  );
+}
+
 function TaskCard({
   task,
   role,
@@ -192,9 +517,21 @@ function TaskCard({
 }) {
   const isVideoTask = ["editing_queue", "editing_in_progress", "changes_requested", "performance_changes_requested", "approval_pending", "approved"].includes(task.state);
   const owner = (users || []).find((person) => person.id === (isVideoTask ? task.editorId : (task.scriptOwnerId || task.contentOwnerId)));
+  const brandVideoFeedback = latestBrandVideoChangeRequest(task);
 
   return (
-    <button className="task-card" onClick={() => onOpen(task)}>
+    <article
+      className="task-card"
+      role="button"
+      tabIndex={0}
+      onClick={() => onOpen(task)}
+      onKeyDown={(event) => {
+        if (event.target === event.currentTarget && ["Enter", " "].includes(event.key)) {
+          event.preventDefault();
+          onOpen(task);
+        }
+      }}
+    >
       <div className="task-card-top">
         <TaskHeaderBadges task={task} />
         <Status state={task.state} />
@@ -203,11 +540,7 @@ function TaskCard({
       <p>{task.product} <i /> {task.category} <i /> Hook: <strong>{task.hookName || "Not set"}</strong></p>
       <div className="requirement-preview reference-preview">
         <b>References</b>
-        <span>
-          {(task.references || []).length > 0
-            ? `${task.references[0]}${task.references.length > 1 ? ` +${task.references.length - 1} more` : ""}`
-            : "No references attached"}
-        </span>
+        <CardReferences references={task.references || []} />
       </div>
       <div className="requirement-preview">
         <b>Brand Comments</b>
@@ -217,6 +550,12 @@ function TaskCard({
         <div className="requirement-preview">
           <b>Performance Additional Comments</b>
           <span>{task.additionalComments}</span>
+        </div>
+      )}
+      {brandVideoFeedback && task.state === "changes_requested" && (
+        <div className="requirement-preview" style={{ background: "#fff1f2", borderColor: "#fecdd3" }}>
+          <b style={{ color: "#9f1239" }}>Brand Change Request</b>
+          <span style={{ color: "#9f1239" }}>{brandVideoFeedback.decisionComment}</span>
         </div>
       )}
       {(task.scriptLink || task.videoLink || task.finalVideoUrl || task.sourceInputs?.videoUrl || task.sourceInputs?.scriptUrl) && (
@@ -242,7 +581,7 @@ function TaskCard({
           ? (canAssignEditor && onAssignEditor ? <EditorSelect task={task} editors={editors} onChange={onAssignEditor} compact /> : null)
           : role === "content" ? <OwnerSelect task={task} writers={writers} onChange={onAssign} compact /> : null}
       </div>
-    </button>
+    </article>
   );
 }
 
@@ -344,18 +683,40 @@ function Board({ tasks, role, columns, writers, editors = [], users, canAssignEd
 function isResubmittedRevision(task) {
   if (!["script_approval_pending", "approval_pending"].includes(task.state)) return false;
 
+  const relevantChangeStates = task.state === "script_approval_pending"
+    ? ["script_changes_requested"]
+    : ["changes_requested", "performance_changes_requested"];
+  const relevantApprovalType = task.state === "script_approval_pending" ? "script" : "video";
   const hasRevisionActivity = (task.activity || []).some((item) =>
-    ["script_changes_requested", "changes_requested", "performance_changes_requested"].includes(item.state)
+    relevantChangeStates.includes(item.state)
   );
   const hasRevisionApproval = (task.approvals || []).some((approval) =>
-    approval.status === "changes_requested"
+    approval.type === relevantApprovalType && approval.status === "changes_requested"
   );
 
-  return hasRevisionActivity || hasRevisionApproval || Boolean(task.contentChangeRequests?.length);
+  return hasRevisionActivity || hasRevisionApproval || (
+    task.state === "script_approval_pending" && Boolean(task.contentChangeRequests?.length)
+  );
+}
+
+function revisionSection(task) {
+  if (["script_changes_requested", "script_approval_pending"].includes(task.state)) {
+    return "script_changes_requested";
+  }
+
+  if (["changes_requested", "performance_changes_requested", "approval_pending"].includes(task.state)) {
+    return "changes_requested";
+  }
+
+  return null;
 }
 
 function matchesBrandFolder(task, folder) {
   const isRevisionResubmission = isResubmittedRevision(task);
+
+  if (folder.id === "brief_drafts") {
+    return task.state === "draft" || isBrandBriefRecord(task);
+  }
 
   if (folder.id === "revisions_feedback") {
     return folder.states.includes(task.state) || isRevisionResubmission;
@@ -428,7 +789,12 @@ function BrandFolderView({ tasks, onOpen, onCreateBrief, writers = [], users = [
     const isMultiState = activeFolder.states.length > 1;
 
     let boardColumns = [];
-    if (groupBy === "category") {
+    if (activeFolder.id === "revisions_feedback") {
+      boardColumns = [
+        ["script_changes_requested", "Script Changes", "rose"],
+        ["changes_requested", "Video Changes", "rose"],
+      ];
+    } else if (groupBy === "category") {
       boardColumns = [
         ["Skin", "Skin (Himani / Sanjeet)", "teal"],
         ["Hair", "Hair (Zoha / Sidhharth)", "blue"],
@@ -449,9 +815,6 @@ function BrandFolderView({ tasks, onOpen, onCreateBrief, writers = [], users = [
         STATE[s]?.label || s,
         STATE[s]?.tone || "teal",
       ]);
-      if (activeFolder.id === "revisions_feedback") {
-        boardColumns.push(["revision_resubmitted", "Resubmitted to Brand", "amber"]);
-      }
     }
 
     return (
@@ -487,17 +850,19 @@ function BrandFolderView({ tasks, onOpen, onCreateBrief, writers = [], users = [
               />
             </label>
 
-            <select
-              value={groupBy}
-              onChange={(e) => setGroupBy(e.target.value)}
-              className="owner-select compact"
-              style={{ minHeight: "36px", fontSize: "11px", fontWeight: "700" }}
-              aria-label="Group briefs by"
-            >
-              <option value="category">Board: By Category</option>
-              <option value="priority">Board: By Priority</option>
-              {isMultiState && <option value="state">Board: By Sub-Stage</option>}
-            </select>
+            {activeFolder.id !== "revisions_feedback" && (
+              <select
+                value={groupBy}
+                onChange={(e) => setGroupBy(e.target.value)}
+                className="owner-select compact"
+                style={{ minHeight: "36px", fontSize: "11px", fontWeight: "700" }}
+                aria-label="Group briefs by"
+              >
+                <option value="category">Board: By Category</option>
+                <option value="priority">Board: By Priority</option>
+                {isMultiState && <option value="state">Board: By Sub-Stage</option>}
+              </select>
+            )}
 
             <div className="view-toggle" style={{ margin: 0 }}>
               <button
@@ -537,9 +902,9 @@ function BrandFolderView({ tasks, onOpen, onCreateBrief, writers = [], users = [
               const sectionSearch = sectionSearches[sectionSearchKey] || "";
               const sectionQuery = sectionSearch.trim().toLowerCase();
               const unfilteredColItems = folderTasks.filter((task) => {
+                if (activeFolder.id === "revisions_feedback") return revisionSection(task) === colKey;
                 if (groupBy === "category") return (task.category || "B2G2") === colKey;
                 if (groupBy === "priority") return task.priority === colKey;
-                if (colKey === "revision_resubmitted") return isResubmittedRevision(task);
                 return task.state === colKey;
               });
               const colItems = sectionQuery
@@ -665,6 +1030,7 @@ function TaskList({ tasks = [], role, writers = [], editors = [], users = [], ca
             <th>Owner</th>
             <th>Priority</th>
             <th>Content type</th>
+            <th>References</th>
             <th>Status</th>
           </tr>
         </thead>
@@ -692,6 +1058,7 @@ function TaskList({ tasks = [], role, writers = [], editors = [], users = [], ca
                 </td>
                 <td><Priority value={task.priority} /></td>
                 <td>{task.contentType}</td>
+                <td><CardReferences references={task.references || []} /></td>
                 <td><Status state={task.state} /></td>
               </tr>
             );
@@ -721,6 +1088,7 @@ function getDriveEmbedUrl(url) {
 function VideoDropzone({ file, onFileSelect, onClearFile, error }) {
   const [isDragOver, setIsDragOver] = useState(false);
   const [preview, setPreview] = useState(null);
+  const [validationError, setValidationError] = useState("");
   const inputRef = useRef(null);
 
   useEffect(() => {
@@ -745,23 +1113,31 @@ function VideoDropzone({ file, onFileSelect, onClearFile, error }) {
     setIsDragOver(false);
   };
 
+  const selectVideoFile = (selected) => {
+    if (!selected) return;
+    if (!(selected.type.startsWith("video/") || /\.(mp4|mov|webm)$/i.test(selected.name))) {
+      setValidationError("Choose an MP4, MOV, or WebM video file.");
+      return;
+    }
+    if (selected.size > MAX_REVIEW_VIDEO_MB * 1024 * 1024) {
+      setValidationError(`Video files must be ${MAX_REVIEW_VIDEO_MB} MB or smaller.`);
+      return;
+    }
+    setValidationError("");
+    onFileSelect(selected);
+  };
+
   const handleDrop = (e) => {
     e.preventDefault();
     e.stopPropagation();
     setIsDragOver(false);
     const dropped = e.dataTransfer.files?.[0];
-    if (dropped) {
-      if (dropped.type.startsWith("video/") || /\.(mp4|mov|webm)$/i.test(dropped.name)) {
-        onFileSelect(dropped);
-      }
-    }
+    selectVideoFile(dropped);
   };
 
   const handleFileChange = (e) => {
     const selected = e.target.files?.[0];
-    if (selected) {
-      onFileSelect(selected);
-    }
+    selectVideoFile(selected);
   };
 
   return (
@@ -784,7 +1160,10 @@ function VideoDropzone({ file, onFileSelect, onClearFile, error }) {
             </div>
             <button
               type="button"
-              onClick={onClearFile}
+              onClick={() => {
+                setValidationError("");
+                onClearFile();
+              }}
               style={{
                 background: "#fee2e2",
                 border: "1px solid #fca5a5",
@@ -854,11 +1233,15 @@ function VideoDropzone({ file, onFileSelect, onClearFile, error }) {
             Drag & drop video cut here
           </div>
           <div style={{ fontSize: "11px", color: "#64748b", marginTop: "4px" }}>
-            or click to browse from device (MP4, MOV, WebM)
+            or click to browse from device (MP4, MOV, WebM · up to {MAX_REVIEW_VIDEO_MB} MB)
           </div>
         </div>
       )}
-      {error && <span style={{ color: "#dc2626", fontSize: "11px", marginTop: "4px", display: "block" }}>{error}</span>}
+      {(error || validationError) && (
+        <span style={{ color: "#dc2626", fontSize: "11px", marginTop: "4px", display: "block" }}>
+          {error || validationError}
+        </span>
+      )}
     </div>
   );
 }
@@ -872,11 +1255,123 @@ function DrawerAssetLink({ href, label, emptyLabel }) {
   );
 }
 
+function recordVideoRevisionAccess(taskId, version) {
+  if (!taskId || !version?.id || version.id === "current-video") return;
+  void fetch(`/api/tasks/${encodeURIComponent(taskId)}/video-access`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ versionId: version.id }),
+    keepalive: true,
+  }).catch(() => {});
+}
+
+function VideoRevisionHistory({ task, title = "Video Revisions" }) {
+  const storedVersions = [...(task.versions || [])].sort(
+    (left, right) => (Number(right.number) || 0) - (Number(left.number) || 0)
+  );
+  const versions = storedVersions.length > 0
+    ? storedVersions
+    : (task.videoLink || task.videoAsset)
+      ? [{
+          id: "current-video",
+          number: 1,
+          videoUrl: task.videoLink,
+          videoAsset: task.videoAsset,
+          status: task.state === "approval_pending" ? "In review" : "Submitted",
+          driveArchive: task.driveArchive,
+        }]
+      : [];
+
+  if (!versions.length) {
+    return <div className="video-revision-empty">No video cut uploaded</div>;
+  }
+
+  return (
+    <div className="video-revision-history">
+      <div className="video-revision-heading">
+        <span className="drawer-field-label">{title}</span>
+        <span className="eyebrow">{versions.length} revision{versions.length === 1 ? "" : "s"}</span>
+      </div>
+      {versions.map((version, index) => {
+        const versionUrl = version.videoUrl || (index === 0 ? task.videoLink : "");
+        const archive = version.driveArchive;
+        const retentionCleaned = archive?.status === "trashed_after_retention";
+        const driveEmbedUrl = getDriveEmbedUrl(versionUrl);
+        const versionNumber = version.number || versions.length - index;
+        return (
+          <article className="video-revision-card" key={version.id || `${versionNumber}-${index}`}>
+            <header>
+              <strong>Revision {versionNumber}</strong>
+              <span>
+                {version.status || (index === 0 ? "Latest" : "Submitted")}
+                {version.submittedAt ? ` · ${formatDateTime(version.submittedAt)}` : ""}
+              </span>
+            </header>
+
+            {versionUrl && !retentionCleaned && (
+              <div className="video-revision-player">
+                {driveEmbedUrl ? (
+                  <iframe
+                    src={driveEmbedUrl}
+                    title={`Video revision ${versionNumber}`}
+                    allow="autoplay"
+                    onLoad={() => recordVideoRevisionAccess(task.id, version)}
+                  />
+                ) : (
+                  <video
+                    src={versionUrl}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    onPlay={() => recordVideoRevisionAccess(task.id, version)}
+                  />
+                )}
+              </div>
+            )}
+
+            <div className="video-revision-meta">
+              <span>
+                {version.videoAsset?.name || `Submitted cut v${versionNumber}`}
+                {version.videoAsset?.size ? ` · ${(version.videoAsset.size / (1024 * 1024)).toFixed(1)} MB` : ""}
+              </span>
+              {version.comment && <p><strong>Editor notes:</strong> {version.comment}</p>}
+            </div>
+
+            <div className="video-revision-links">
+              {versionUrl && !retentionCleaned && (
+                <a href={versionUrl} target="_blank" rel="noreferrer" onClick={() => recordVideoRevisionAccess(task.id, version)}>
+                  Open submitted video <ExternalLink size={12} />
+                </a>
+              )}
+              {archive?.status === "archived" && archive.webViewLink && (
+                <a href={archive.webViewLink} target="_blank" rel="noreferrer" onClick={() => recordVideoRevisionAccess(task.id, version)}>
+                  Open Drive archive <ExternalLink size={12} />
+                </a>
+              )}
+            </div>
+
+            {["pending_configuration", "pending_retry"].includes(archive?.status) && (
+              <div className="video-revision-notice pending">Drive archive pending automatic retry.</div>
+            )}
+            {retentionCleaned && (
+              <div className="video-revision-notice cleaned">
+                Video removed after 15 days without interaction. Revision details remain available.
+              </div>
+            )}
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+
 function ScriptHandoffSection({ task, role, viewerId, onSubmitScript, onSubmitVideo, onRequestContentChanges, onSubmitFinalVideo, onRequestVideoChanges, onAddContent, onGoLive, onHold, onBrandDecision, onReleaseDraftBrief }) {
   const [hookName, setHookName] = useState(task?.hookName || "");
   const [scriptUrl, setScriptUrl] = useState(task?.scriptLink || "");
   const [videoFile, setVideoFile] = useState(null);
-  const [videoUrl, setVideoUrl] = useState(task?.videoLink || "");
+  const [videoUrl, setVideoUrl] = useState(
+    ["changes_requested", "performance_changes_requested"].includes(task?.state) ? "" : task?.videoLink || ""
+  );
   const [comment, setComment] = useState("");
   const [requestChangesOpen, setRequestChangesOpen] = useState(false);
   const [contentChangeComment, setContentChangeComment] = useState("");
@@ -921,6 +1416,58 @@ function ScriptHandoffSection({ task, role, viewerId, onSubmitScript, onSubmitVi
 
   // Content Submission - only Content can prepare & submit scripts
   if (role === "content" && ["social_research", "script_changes_requested"].includes(task.state)) {
+    const isSimilarVideo = task.workflowType === "similar_video" || Boolean(
+      task.sourceTaskId && task.sourceInputs && task.additionalComments !== undefined
+    );
+    const sourceScriptUrl = task.sourceInputs?.scriptUrl || task.scriptLink || scriptUrl;
+
+    if (isSimilarVideo) {
+      return (
+        <form className="script-form" onSubmit={(event) => {
+          event.preventDefault();
+          onSubmitScript(task, sourceScriptUrl, comment, hookName);
+        }}>
+          {task.sourceInputs?.scriptUrl || task.scriptLink ? (
+            <div>
+              <span className="drawer-field-label">Input Script</span>
+              <DrawerAssetLink
+                href={sourceScriptUrl}
+                label="Open source script"
+                emptyLabel="No source script is available."
+              />
+            </div>
+          ) : (
+            <label>
+              <span>Input Script <small>(optional when references are attached)</small></span>
+              <input
+                type="url"
+                value={scriptUrl}
+                onChange={(event) => setScriptUrl(event.target.value)}
+                placeholder="https://docs.google.com/document/d/..."
+              />
+            </label>
+          )}
+          <div>
+            <span className="drawer-field-label">Performance Team Comments</span>
+            <p className="summary">{task.additionalComments || "No additional comments provided."}</p>
+          </div>
+          <label>
+            <span>Note for Video Team <small>(optional)</small></span>
+            <input
+              value={comment}
+              onChange={(event) => setComment(event.target.value)}
+              placeholder="Add any production guidance for the Video Team..."
+            />
+          </label>
+          <div className="script-actions">
+            <button className="button primary" type="submit">
+              <Send size={15} />Send to Video Team
+            </button>
+          </div>
+        </form>
+      );
+    }
+
     return (
       <form className="script-form" onSubmit={(e) => { e.preventDefault(); onSubmitScript(task, scriptUrl, comment, hookName); }}>
         <label>
@@ -944,6 +1491,9 @@ function ScriptHandoffSection({ task, role, viewerId, onSubmitScript, onSubmitVi
 
   // Video Submission - only Video editors can submit cuts (Drag & Drop or link)
   if ((role === "edit" || role === "video") && ["editing_queue", "editing_in_progress", "changes_requested", "performance_changes_requested"].includes(task.state)) {
+    const previousVideoVersions = task.versions || [];
+    const brandVideoFeedback = latestBrandVideoChangeRequest(task);
+
     return (
       <form className="script-form" onSubmit={(e) => {
         e.preventDefault();
@@ -960,6 +1510,86 @@ function ScriptHandoffSection({ task, role, viewerId, onSubmitScript, onSubmitVi
             <a href={task.scriptLink} target="_blank" rel="noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontWeight: "600", textDecoration: "none" }}>
               Open Google Doc <ExternalLink size={13} />
             </a>
+          </div>
+        )}
+
+        {brandVideoFeedback && task.state === "changes_requested" && (
+          <div style={{ padding: "12px", background: "#fff1f2", border: "1px solid #fecdd3", borderRadius: "6px", color: "#9f1239" }}>
+            <span className="drawer-field-label" style={{ color: "#9f1239" }}>Brand Change Request</span>
+            <p style={{ margin: "5px 0 0", fontSize: "13px", lineHeight: 1.5 }}>
+              {brandVideoFeedback.decisionComment}
+            </p>
+            {brandVideoFeedback.decidedBy && (
+              <small style={{ display: "block", marginTop: "6px", color: "#be123c" }}>
+                Requested by {brandVideoFeedback.decidedBy}
+                {brandVideoFeedback.decidedAt ? ` · ${formatDateTime(brandVideoFeedback.decidedAt)}` : ""}
+              </small>
+            )}
+          </div>
+        )}
+
+        {previousVideoVersions.length > 0 && (
+          <div style={{ display: "grid", gap: "10px" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <span className="drawer-field-label">Previously Submitted Videos</span>
+              <span className="eyebrow">{previousVideoVersions.length} version{previousVideoVersions.length === 1 ? "" : "s"}</span>
+            </div>
+            {previousVideoVersions.map((version, index) => {
+              const versionUrl = version.videoUrl || (index === 0 ? task.videoLink : "");
+              const driveEmbedUrl = getDriveEmbedUrl(versionUrl);
+              const archive = version.driveArchive;
+              const retentionCleaned = archive?.status === "trashed_after_retention";
+              return (
+                <div key={version.id || `${version.number}-${index}`} style={{ padding: "12px", border: "1px solid #dfe3df", borderRadius: "6px", background: "#f8fafc" }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", marginBottom: "8px" }}>
+                    <strong style={{ fontSize: "12px" }}>Version {version.number || previousVideoVersions.length - index}</strong>
+                    <span style={{ fontSize: "11px", color: "#64748b" }}>
+                      {(index === 0 && task.state === "changes_requested" ? "Changes requested" : version.status) || "Submitted"}
+                      {version.submittedAt ? ` · ${formatDateTime(version.submittedAt)}` : ""}
+                    </span>
+                  </div>
+                  {versionUrl && !retentionCleaned && (
+                    <div style={{ background: "#000", borderRadius: "6px", overflow: "hidden", maxHeight: "260px", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                      {driveEmbedUrl ? (
+                        <iframe
+                          src={driveEmbedUrl}
+                          title={`Submitted video version ${version.number || previousVideoVersions.length - index}`}
+                          style={{ width: "100%", height: "240px", border: 0 }}
+                          allow="autoplay"
+                        />
+                      ) : (
+                        <video src={versionUrl} controls playsInline preload="metadata" style={{ maxWidth: "100%", maxHeight: "260px" }} />
+                      )}
+                    </div>
+                  )}
+                  {version.comment && (
+                    <div style={{ marginTop: "8px", fontSize: "12px", color: "#475569" }}>
+                      <strong>Editor notes:</strong> {version.comment}
+                    </div>
+                  )}
+                  {versionUrl && !retentionCleaned && (
+                    <a href={versionUrl} target="_blank" rel="noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: "4px", marginTop: "8px", fontSize: "12px", fontWeight: 600 }}>
+                      Open submitted video <ExternalLink size={12} />
+                    </a>
+                  )}
+                  {archive?.status === "archived" && archive.webViewLink && (
+                    <a href={archive.webViewLink} target="_blank" rel="noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: "4px", marginTop: "8px", marginLeft: versionUrl ? "12px" : 0, fontSize: "12px", fontWeight: 600 }}>
+                      Open Drive archive <ExternalLink size={12} />
+                    </a>
+                  )}
+                  {["pending_configuration", "pending_retry"].includes(archive?.status) && (
+                    <div style={{ marginTop: "8px", fontSize: "11px", color: "#92400e" }}>
+                      Drive archive pending automatic retry.
+                    </div>
+                  )}
+                  {retentionCleaned && (
+                    <div style={{ marginTop: "8px", fontSize: "11px", color: "#64748b" }}>
+                      Video cleaned up after 15 days without use. The iteration metadata remains in the log.
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
 
@@ -1127,6 +1757,9 @@ function ScriptHandoffSection({ task, role, viewerId, onSubmitScript, onSubmitVi
           <span className="drawer-field-label">Video Link</span>
           <DrawerAssetLink href={task.finalVideoUrl || task.videoLink} label="Open approved video" emptyLabel="No approved video link is available." />
         </div>
+        {task.finalVideoArchive?.status === "archived" && task.finalVideoArchive.webViewLink && (
+          <DrawerAssetLink href={task.finalVideoArchive.webViewLink} label="Open permanent approved-video archive" />
+        )}
         <div>
           <span className="drawer-field-label">Script Link</span>
           <DrawerAssetLink href={task.scriptLink} label="Open approved script" emptyLabel="No approved script link is available." />
@@ -1228,14 +1861,15 @@ function Drawer({
 }) {
   const [tab, setTab] = useState("overview");
   const [drawerDecisionComment, setDrawerDecisionComment] = useState("");
-  const canViewAuditTabs = Boolean(isAdmin || isManager);
-  const availableTabs = canViewAuditTabs ? ["overview", "timing", "activity"] : ["overview"];
+  const canViewAuditTabs = Boolean(isAdmin);
+  const showDrawerTabs = Boolean(isAdmin || isManager);
+  const availableTabs = isAdmin ? ["overview", "timing", "activity"] : ["overview"];
 
   useEffect(() => {
-    if (!canViewAuditTabs && tab !== "overview") {
+    if (!isAdmin && tab !== "overview") {
       setTab("overview");
     }
-  }, [canViewAuditTabs, tab]);
+  }, [isAdmin, tab]);
 
   if (!task) return null;
   const isPerformanceView = role === "performance";
@@ -1253,8 +1887,6 @@ function Drawer({
   const shouldShowActions = task.state !== "draft" && (hasActiveAction || hasDeliveredAssets);
   const contentSubmission = (task.approvals || []).find((approval) => approval.type === "script");
   const videoSubmission = (task.approvals || []).find((approval) => approval.type === "video");
-  const latestContentChangeRequest = task.contentChangeRequests?.[0];
-  const latestPerformanceChangeRequest = task.performanceChangeRequests?.[0];
 
   const referencesSection = (
     <section className="detail-section">
@@ -1264,15 +1896,16 @@ function Drawer({
       </div>
       <div className="references">
         {(task.references || []).length > 0 ? (
-          (task.references || []).map((ref, index) =>
-            /^https?:\/\//i.test(ref) ? (
-              <a href={ref} target="_blank" rel="noreferrer" key={`${ref}-${index}`}>
-                <ExternalLink size={14} />Open reference ({ref.replace(/^https?:\/\/(www\.)?/, "").slice(0, 36)}...)
+          (task.references || []).map((ref, index) => {
+            const href = extractReferenceUrl(ref);
+            return href ? (
+              <a href={href} target="_blank" rel="noreferrer" key={`${ref}-${index}`}>
+                <ExternalLink size={14} />{referenceDisplayName(href)}
               </a>
             ) : (
               <span key={`${ref}-${index}`}><FileText size={14} />{ref}</span>
-            )
-          )
+            );
+          })
         ) : (
           <span style={{ fontSize: "12px", color: "#8b928e", fontStyle: "italic" }}>No reference link attached</span>
         )}
@@ -1280,53 +1913,7 @@ function Drawer({
     </section>
   );
 
-  const upstreamCommentsSection = (
-    <section className="detail-section">
-      <div className="section-title">
-        <h3>Brand / Content Team Comments</h3>
-        <BriefBadge task={task} />
-      </div>
-      <div className="upstream-comments">
-        <div>
-          <span className="drawer-field-label">Brand Comments</span>
-          <p className="summary">{task.summary || "No comments provided."}</p>
-          <div className="deliverables">
-            {(task.deliverables || []).map((item) => <span key={item}><Check size={13} />{item}</span>)}
-          </div>
-        </div>
-        {(contentSubmission?.comment || task.sourceInputs?.contentComments) && (
-          <div>
-            <span className="drawer-field-label">Content Team Comments</span>
-            <p className="summary">{contentSubmission?.comment || task.sourceInputs?.contentComments}</p>
-          </div>
-        )}
-        {task.sourceInputs?.videoComments && (
-          <div>
-            <span className="drawer-field-label">Video Team Comments</span>
-            <p className="summary">{task.sourceInputs.videoComments}</p>
-          </div>
-        )}
-        {task.additionalComments && (
-          <div>
-            <span className="drawer-field-label">Performance Team Additional Comments</span>
-            <p className="summary">{task.additionalComments}</p>
-          </div>
-        )}
-        {latestContentChangeRequest?.comment && (
-          <div>
-            <span className="drawer-field-label">Video Team Change Request</span>
-            <p className="summary">{latestContentChangeRequest.comment}</p>
-          </div>
-        )}
-        {latestPerformanceChangeRequest?.comment && (
-          <div>
-            <span className="drawer-field-label">Performance Team Change Request</span>
-            <p className="summary">{latestPerformanceChangeRequest.comment}</p>
-          </div>
-        )}
-      </div>
-    </section>
-  );
+  const upstreamCommentsSection = <TeamCommentHistory task={task} />;
 
   return (
     <>
@@ -1341,7 +1928,7 @@ function Drawer({
           </div>
           <button className="close-button" onClick={onClose}><X /></button>
         </header>
-        {canViewAuditTabs && (
+        {showDrawerTabs && (
           <nav className="drawer-tabs">
             {availableTabs.map((item) => (
               <button className={tab === item ? "active" : ""} onClick={() => setTab(item)} key={item}>{item}</button>
@@ -1388,7 +1975,9 @@ function Drawer({
                     <Status state={task.state} />
                   </div>
 
-                  {/* Video Player */}
+                  <VideoRevisionHistory task={task} />
+                  <div hidden>
+                  {/* Legacy latest-only preview; revision history above is the visible review surface. */}
                   {task.videoLink ? (
                     <div style={{ background: "#000000", borderRadius: "6px", overflow: "hidden", margin: "10px 0", maxHeight: "420px", display: "flex", justifyContent: "center", alignItems: "center" }}>
                       {getDriveEmbedUrl(task.videoLink) ? (
@@ -1425,6 +2014,13 @@ function Drawer({
                         Open in new tab <ExternalLink size={12} />
                       </a>
                     )}
+                  </div>
+
+                  {task.driveArchive?.status === "archived" && task.driveArchive.webViewLink && (
+                    <div style={{ margin: "0 0 12px" }}>
+                      <DrawerAssetLink href={task.driveArchive.webViewLink} label="Open logged iteration in Drive" />
+                    </div>
+                  )}
                   </div>
 
                   {videoSubmission?.comment && (
@@ -1484,10 +2080,23 @@ function Drawer({
                     <Status state={task.state} />
                   </div>
 
+                  <VideoRevisionHistory task={task} title="All Submitted Revisions" />
+                  <a
+                    className="permanent-video-folder-link"
+                    href={PERMANENT_FINAL_VIDEO_FOLDER_URL}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Permanent approved-video folder <ExternalLink size={13} />
+                  </a>
+                  {task.finalVideoArchive?.status === "archived" && task.finalVideoArchive.webViewLink && (
+                    <DrawerAssetLink href={task.finalVideoArchive.webViewLink} label="Open permanently archived final video" />
+                  )}
+
                   {(role === "edit" || role === "video") ? (
                     <div>
                       <p style={{ margin: "0 0 12px", fontSize: "13px", color: "#047857" }}>
-                        Brand has approved this video cut! Create or paste your final high-quality Google Drive video link below to deliver to the Performance Team.
+                        Brand has approved this video cut. Sending it will preserve a permanent copy and deliver it to the Performance Team.
                       </p>
                       <FinalVideoForm task={task} onSubmit={onSubmitFinalVideo} />
                     </div>
@@ -1851,6 +2460,7 @@ function NewBriefModal({ onClose, onSubmit }) {
     summary: "",
     referenceUrl: "",
   });
+  const routesDirectlyToVideo = shouldRouteDirectlyToVideo(formData.contentType);
 
   const handleAddNewProduct = (name, category) => {
     setProducts((prev) => {
@@ -1871,17 +2481,14 @@ function NewBriefModal({ onClose, onSubmit }) {
   };
 
   const handleAction = (asDraft = false) => {
-    if (!formData.hookName.trim()) {
-      alert("Please provide a Hook Name");
-      return;
-    }
     if (!formData.product.trim()) {
       alert("Please select or add a Product");
       return;
     }
     onSubmit({
       ...formData,
-      title: formData.hookName.trim(),
+      hookName: formData.hookName.trim(),
+      title: formData.hookName.trim() || `${formData.product.trim()} — ${formData.contentType}`,
       asDraft,
       referenceUrls: formData.referenceUrl.trim() ? [formData.referenceUrl.trim()] : [],
     });
@@ -1910,9 +2517,8 @@ function NewBriefModal({ onClose, onSubmit }) {
           <div className="modal-body">
             {/* Hook Name */}
             <label className="form-group full-width">
-              <span>Hook Name <b className="required">*</b></span>
+              <span>Hook Name <small>(Content Team will complete this if left blank)</small></span>
               <input
-                required
                 maxLength={200}
                 value={formData.hookName}
                 onChange={(e) => setFormData({ ...formData, hookName: e.target.value })}
@@ -2040,7 +2646,7 @@ function NewBriefModal({ onClose, onSubmit }) {
               </button>
               <button type="submit" className="button primary">
                 <Send size={14} />
-                Send to Content Team
+                {routesDirectlyToVideo ? "Send to Video Team" : "Send to Content Team"}
               </button>
             </div>
           </footer>
@@ -2190,6 +2796,7 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [priority, setPriority] = useState("all");
   const [status, setStatus] = useState("all");
+  const [recentRange, setRecentRange] = useState("all");
   const [view, setView] = useState("board");
   const [activeTab, setActiveTab] = useState("workspace"); // "workspace" | "personal"
   const [selectedId, setSelectedId] = useState(null);
@@ -2213,7 +2820,19 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
     if (activeTab === "personal" && currentRole !== "administrator" && !isEditingManager) {
       setActiveTab("workspace");
     }
+    if (activeTab === "integrations" && currentRole !== "administrator") {
+      setActiveTab("workspace");
+    }
   }, [activeTab, currentRole, isEditingManager]);
+
+  useEffect(() => {
+    if (currentRole !== "administrator") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("googleDrive")) {
+      setActiveTab("integrations");
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+  }, [currentRole]);
 
   // Real-Time EventSource: Sync tasks & pipeline updates across all open team dashboards
   useEffect(() => {
@@ -2381,7 +3000,7 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
 
   // Toolbar Filter
   const filtered = useMemo(() => {
-    return roleTasks.filter((task) => {
+    const matchingTasks = roleTasks.filter((task) => {
       const haystack = [task.id, task.title, task.hookName, task.product, task.category, task.contentType].join(" ").toLowerCase();
 
       const matchesStatus = status === "all" || (
@@ -2402,7 +3021,16 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
         (!search || haystack.includes(search.toLowerCase()))
       );
     });
-  }, [roleTasks, search, brief, categoryFilter, priority, status]);
+    if (recentRange === "all") return matchingTasks;
+    const now = Date.now();
+    const rangeMilliseconds = Number(recentRange) * 24 * 60 * 60 * 1000;
+    return matchingTasks
+      .filter((task) => {
+        const age = now - taskRecentTimestamp(task);
+        return age >= 0 && age <= rangeMilliseconds;
+      })
+      .sort((left, right) => taskRecentTimestamp(right) - taskRecentTimestamp(left));
+  }, [roleTasks, search, brief, categoryFilter, priority, status, recentRange]);
 
   const selected = tasks.find((t) => t.id === selectedId);
   const columns = isEditingManager ? ROLE_COLUMNS.video_manager : (ROLE_COLUMNS[currentRole] || ROLE_COLUMNS.content);
@@ -2475,15 +3103,20 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
       if (asDraft) {
         showToast("Brief saved to Brand Brief Draft folder");
       } else {
-        showToast("New brief released to Content queue");
-        const assignedWriter = users.find((u) => u.id === routing.writerId) || users.find((u) => u.role === "content");
+        const sentDirectlyToVideo = newTask.state === "editing_queue";
+        showToast(sentDirectlyToVideo ? "New brief sent directly to Video queue" : "New brief released to Content queue");
+        const recipients = sentDirectlyToVideo
+          ? users.filter((user) => ["edit", "video"].includes(user.role))
+          : [users.find((u) => u.id === routing.writerId) || users.find((u) => u.role === "content")].filter(Boolean);
         dispatchWorkflowHandoffNotification({
-          targetTeam: "content",
-          eventType: NOTIFICATION_EVENTS.BRIEF_RELEASED,
-          title: "Brand Brief Released",
-          message: `Brief "${payload.title}" (${newTask.id}) released. Hook: "${payload.hookName}". Assigned to Content queue.`,
+          targetTeam: sentDirectlyToVideo ? "video" : "content",
+          eventType: sentDirectlyToVideo ? NOTIFICATION_EVENTS.BRIEF_SENT_TO_VIDEO : NOTIFICATION_EVENTS.BRIEF_RELEASED,
+          title: sentDirectlyToVideo ? "Brand Brief Sent to Video" : "Brand Brief Released",
+          message: sentDirectlyToVideo
+            ? `${payload.contentType} brief "${newTask.title}" (${newTask.id}) skipped Content scripting and entered the Video queue.`
+            : `Brief "${newTask.title}" (${newTask.id}) released. Hook: "${payload.hookName}". Assigned to Content queue.`,
           task: newTask,
-          recipientUser: assignedWriter,
+          recipientUsers: recipients,
         });
       }
     } catch (err) {
@@ -2502,16 +3135,23 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
       const updated = data.task;
       setTasks((items) => items.map((t) => (t.id === task.id ? updated : t)));
       setSelectedId(null);
-      showToast(`Brief ${task.id} released to Content queue`);
+      const sentDirectlyToVideo = updated.state === "editing_queue";
+      showToast(sentDirectlyToVideo
+        ? `Brief ${task.id} sent directly to Video queue`
+        : `Brief ${task.id} released to Content queue`);
 
-      const assignedWriter = users.find((u) => u.id === (updated.scriptOwnerId || routing.writerId)) || users.find((u) => u.role === "content");
+      const recipients = sentDirectlyToVideo
+        ? users.filter((user) => ["edit", "video"].includes(user.role))
+        : [users.find((u) => u.id === (updated.scriptOwnerId || routing.writerId)) || users.find((u) => u.role === "content")].filter(Boolean);
       dispatchWorkflowHandoffNotification({
-        targetTeam: "content",
-        eventType: NOTIFICATION_EVENTS.BRIEF_RELEASED,
-        title: "Brand Brief Released",
-        message: `Brief "${task.title}" (${task.id}) released from draft. Hook: "${task.hookName || "Not set"}". Assigned to Content queue.`,
+        targetTeam: sentDirectlyToVideo ? "video" : "content",
+        eventType: sentDirectlyToVideo ? NOTIFICATION_EVENTS.BRIEF_SENT_TO_VIDEO : NOTIFICATION_EVENTS.BRIEF_RELEASED,
+        title: sentDirectlyToVideo ? "Brand Brief Sent to Video" : "Brand Brief Released",
+        message: sentDirectlyToVideo
+          ? `${task.contentType} brief "${task.title}" (${task.id}) skipped Content scripting and entered the Video queue.`
+          : `Brief "${task.title}" (${task.id}) released from draft. Hook: "${task.hookName || "Not set"}". Assigned to Content queue.`,
         task: updated,
-        recipientUser: assignedWriter,
+        recipientUsers: recipients,
       });
     } catch (err) {
       showToast(err.message || "Failed to release draft brief");
@@ -2530,16 +3170,23 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
       const updated = data.task;
       setTasks((items) => items.map((t) => (t.id === task.id ? updated : t)));
       setSelectedId(null);
-      showToast("Script sent to Brand Team for approval");
+      const sentToVideo = data.destinationTeam === "video";
+      showToast(sentToVideo ? "Script and comments sent to Video Team" : "Script sent to Brand Team for approval");
 
-      const brandApprover = users.find((u) => u.role === "brand");
+      const targetTeam = sentToVideo ? "video" : "brand";
+      const recipients = sentToVideo
+        ? users.filter((user) => ["edit", "video"].includes(user.role))
+        : users.filter((user) => user.role === "brand");
       dispatchWorkflowHandoffNotification({
-        targetTeam: "brand",
+        targetTeam,
         eventType: NOTIFICATION_EVENTS.SCRIPT_SUBMITTED,
-        title: "Script Ready for Approval",
-        message: `Content script for "${task.title}" (${task.id}) submitted by ${currentUser?.name}. Brand approval required.`,
+        title: sentToVideo ? "Similar Video Ready for Production" : "Script Ready for Approval",
+        message: sentToVideo
+          ? `Source script and Performance Team comments for "${task.title}" (${task.id}) were sent to the Video Team by ${currentUser?.name}.`
+          : `Content script for "${task.title}" (${task.id}) submitted by ${currentUser?.name}. Brand approval required.`,
         task: updated,
-        recipientUser: brandApprover,
+        recipientUsers: recipients,
+        customNote: comments,
       });
     } catch (err) {
       showToast(err.message || "Failed to submit script");
@@ -2618,12 +3265,12 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
     }
   };
 
-  const handleSubmitFinalVideo = async (task, finalVideoUrl) => {
+  const handleSubmitFinalVideo = async (task) => {
     try {
       const response = await fetch(`/api/tasks/${encodeURIComponent(task.id)}/final-video`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ finalVideoUrl }),
+        body: JSON.stringify({}),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not send the final video link.");
@@ -2861,10 +3508,17 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
             </button>
           )}
           {currentRole === "administrator" && (
-            <button className={activeTab === "workspace" ? "active" : ""} onClick={() => setActiveTab("workspace")}>
-              <LayoutDashboard size={20} />
-              <span>All Operations</span>
-            </button>
+            <>
+              <button className={activeTab === "workspace" ? "active" : ""} onClick={() => setActiveTab("workspace")}>
+                <LayoutDashboard size={20} />
+                <span>All Operations</span>
+              </button>
+              <label style={{ marginTop: "16px" }}>Integrations</label>
+              <button className={activeTab === "integrations" ? "active" : ""} onClick={() => setActiveTab("integrations")}>
+                <UploadCloud size={20} />
+                <span>Google Drive</span>
+              </button>
+            </>
           )}
 
           {(currentRole === "administrator" || isEditingManager) && (
@@ -3046,7 +3700,9 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
         </header>
 
         <main>
-          {activeTab === "personal" ? (
+          {activeTab === "integrations" && currentRole === "administrator" ? (
+            <GoogleDriveIntegration />
+          ) : activeTab === "personal" ? (
             <PersonalSpace
               tasks={tasks}
               users={users}
@@ -3105,6 +3761,21 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
               <select value={status} onChange={(e) => setStatus(e.target.value)}>
                 <option value="all">All statuses</option>
                 {columns.map(([val, lbl]) => <option value={val} key={val}>{lbl}</option>)}
+              </select>
+            </div>
+
+            <div className="filter">
+              <select
+                value={recentRange}
+                onChange={(event) => setRecentRange(event.target.value)}
+                aria-label="Filter cards by recent activity"
+              >
+                <option value="all">Recent: All time</option>
+                <option value="1">Recent: Last 24 hours</option>
+                <option value="3">Recent: Last 3 days</option>
+                <option value="7">Recent: Last 7 days</option>
+                <option value="15">Recent: Last 15 days</option>
+                <option value="30">Recent: Last 30 days</option>
               </select>
             </div>
 

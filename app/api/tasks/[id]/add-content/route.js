@@ -64,6 +64,7 @@ export async function POST(request, context) {
       const sourceVideoUrl = source.finalVideoUrl || source.videoLink ||
         (source.versions || []).find((version) => version.videoUrl)?.videoUrl || "";
       const sourceScriptUrl = source.scriptLink ||
+        (source.assets || []).find((asset) => asset.type === "script" && asset.url)?.url ||
         (source.approvals || []).find((approval) => approval.type === "script" && approval.scriptUrl)?.scriptUrl || "";
       const sourceContentComment = (source.approvals || []).find((approval) =>
         approval.type === "script" && approval.comment
@@ -86,6 +87,7 @@ export async function POST(request, context) {
         contentType: source.contentType,
         priority: source.priority || "P1",
         state: "social_research",
+        workflowType: "similar_video",
         summary: source.summary || "",
         additionalComments,
         platform: source.platform || "Instagram",

@@ -67,6 +67,23 @@ export async function POST(request, context) {
         return appr;
       });
 
+      if (type === "video" && updated.versions?.length) {
+        let latestPendingVersionUpdated = false;
+        updated.versions = updated.versions.map((version) => {
+          if (!latestPendingVersionUpdated && ["In review", "Submitted"].includes(version.status)) {
+            latestPendingVersionUpdated = true;
+            return {
+              ...version,
+              status: decision === "approved" ? "Approved" : "Changes requested",
+              brandDecisionComment: comment,
+              decidedBy: actorName,
+              decidedAt: new Date().toISOString(),
+            };
+          }
+          return version;
+        });
+      }
+
       tasks[index] = updated;
       return updated;
     }, actorName);

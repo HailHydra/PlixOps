@@ -1,5 +1,6 @@
 import { getState } from "@/lib/store/unified-store";
 import { readReviewVideo } from "@/lib/video/storage";
+import { touchVideoArchiveAccess } from "@/lib/video/archive-maintenance";
 
 export const runtime = "nodejs";
 
@@ -14,6 +15,7 @@ export async function GET(request, context) {
       (item) => item?.key === key
     );
     if (!asset) return new Response(null, { status: 404 });
+    touchVideoArchiveAccess(id, key);
 
     const { bytes } = await readReviewVideo(asset);
     const headers = {

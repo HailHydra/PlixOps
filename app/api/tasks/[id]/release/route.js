@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { CATEGORY_ROUTING } from "@/lib/workflow/constants";
+import { CATEGORY_ROUTING, shouldRouteDirectlyToVideo } from "@/lib/workflow/constants";
 import { transitionTask } from "@/lib/workflow/engine";
 import { mutateState } from "@/lib/store/unified-store";
 
@@ -13,15 +13,24 @@ export async function POST(request, context) {
 
       const current = tasks[index];
       const routing = CATEGORY_ROUTING[current.category] || { writerId: null, writerName: "Unassigned" };
+      const routesDirectlyToVideo = shouldRouteDirectlyToVideo(current.contentType);
+      const nextState = routesDirectlyToVideo ? "editing_queue" : "social_research";
 
       const updated = transitionTask(
         current,
-        "social_research",
+        nextState,
         "Brand Approver",
-        `Released brief to Content scripting queue.`
+        routesDirectlyToVideo
+          ? `Released ${current.contentType} brief directly to the Video queue.`
+          : `Released brief to Content scripting queue.`
       );
 
-      if (!updated.scriptOwnerId && routing.writerId) {
+      if (routesDirectlyToVideo) {
+        updated.workflowType = "direct_to_video";
+        updated.scriptOwnerId = null;
+        updated.contentOwnerId = null;
+        updated.editorId = null;
+      } else if (!updated.scriptOwnerId && routing.writerId) {
         updated.scriptOwnerId = routing.writerId;
         updated.contentOwnerId = routing.writerId;
       }
