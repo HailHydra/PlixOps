@@ -9,14 +9,17 @@ import {
 import PersonalSpace from "@/components/PersonalSpace";
 import FinalVideoForm from "@/components/FinalVideoForm";
 import {
-  CATEGORY_ROUTING,
   CONTENT_TYPES_BY_BRIEF,
   FALLBACK_VIDEO_EDITOR,
   TEAM_VISIBLE_STATES,
+  categoryHasApprovers,
+  isBrandReviewLead,
+  isBrandReviewer,
+  isCategoryApprover,
+  resolveCategoryRouting,
   shouldRouteDirectlyToVideo,
 } from "@/lib/workflow/constants";
 import { MAX_REVIEW_VIDEO_MB } from "@/lib/video/constants";
-import { TEAM_USERS } from "@/lib/auth/users";
 import plixProductsCatalog from "@/data/plix-products.json";
 import { computePipelineMetrics, transitionTask } from "@/lib/workflow/engine";
 import {
@@ -3271,7 +3274,7 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
   const editors = users.filter((p) => ["edit", "video"].includes(p.role) && !p.isTeamLead);
 
   // User Identity & Role Authentication strictly bound to authenticated login session
-  const currentUserId = sessionUser?.id || "usr-sanjeet";
+  const currentUserId = sessionUser?.id || null;
   const currentUser = users.find((p) => p.id === currentUserId) || sessionUser || users[0];
   const currentRole = currentUser?.role || "brand";
   const normalizedTeam = normalizeRole(currentRole);
@@ -3541,18 +3544,18 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
     const teamTasks = tasks.filter((t) => allowed.includes(t.state));
 
     if (currentRole === "brand") {
-      const isSeededBrandUser = TEAM_USERS.some((u) => u.id === currentUserId && u.role === "brand");
+      const isReviewer = isBrandReviewer(currentUser);
       return teamTasks.filter((task) => {
-        const isAssignedApprover = CATEGORY_ROUTING[task.category]?.approverIds?.includes(currentUserId);
+        const isAssignedApprover = isCategoryApprover(task.category, currentUser);
         const isBrandOwner = task.brandOwnerId === currentUserId;
         const isCreator = task.creatorId === currentUserId;
 
-        if (!isSeededBrandUser) {
+        if (!isReviewer) {
           return isBrandOwner || isCreator || isAssignedApprover;
         }
 
         if (task.state === "approval_pending") return true;
-        const isUnassignedBrand = !task.brandOwnerId && (!CATEGORY_ROUTING[task.category]?.approverIds?.length || currentUserId === "usr-sanjeet");
+        const isUnassignedBrand = !task.brandOwnerId && (!categoryHasApprovers(task.category) || isBrandReviewLead(currentUser));
         return isAssignedApprover || isBrandOwner || isCreator || isUnassignedBrand;
       });
     }
@@ -3672,7 +3675,7 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
 
   const handleCreateBrief = async (payload) => {
     const asDraft = Boolean(payload.asDraft);
-    const routing = CATEGORY_ROUTING[payload.category] || { writerId: null, writerName: "Unassigned" };
+    const routing = resolveCategoryRouting(payload.category, users);
 
     try {
       const res = await fetch("/api/tasks", {
@@ -3718,7 +3721,7 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
   };
 
   const handleReleaseDraftBrief = async (task) => {
-    const routing = CATEGORY_ROUTING[task.category] || { writerId: null, writerName: "Unassigned" };
+    const routing = resolveCategoryRouting(task.category, users);
     try {
       const res = await fetch(`/api/tasks/${task.id}/release`, {
         method: "POST",

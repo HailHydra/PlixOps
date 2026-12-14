@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 export default function LoginPage() {
@@ -13,6 +13,12 @@ export default function LoginPage() {
   const [teamRole, setTeamRole] = useState("content");
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
+
+  // Errors from expired or invalid invite / reset links (see app/auth/confirm).
+  useEffect(() => {
+    const linkError = new URLSearchParams(window.location.search).get("error");
+    if (linkError) setMessage(linkError);
+  }, []);
   const router = useRouter();
 
   async function handleLogin(e) {
@@ -143,7 +149,7 @@ export default function LoginPage() {
             <input
               type={showPassword ? "text" : "password"}
               required
-              minLength={mode === "signup" ? 6 : undefined}
+              minLength={mode === "signup" ? 8 : undefined}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Password"
@@ -173,7 +179,6 @@ export default function LoginPage() {
                 <option value="edit">Video Editor</option>
                 <option value="video_manager">Editing Manager</option>
                 <option value="performance">Performance Team</option>
-                <option value="administrator">Operations Admin</option>
               </select>
             </label>
 

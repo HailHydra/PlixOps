@@ -18,10 +18,11 @@ A complete, full-stack Next.js web application that unifies **Brand**, **Content
    * Instead of arbitrary target dates, the system records immutable timestamps for every handoff.
    * Automatically calculates turnaround time (hours and days) spent by each team and cumulative pipeline lead time (e.g., *Brand 14 Oct $\rightarrow$ Content 14 Oct $\rightarrow$ Video 15 Oct $\rightarrow$ Perf 20 Oct = 6.3 days total*).
 
-3. **Persistence**:
-   * **Local mode**: state is kept in `.data/unified-state.json` (git-ignored) and seeded from `data/workbook-data.json` and `data/mock-data.json`. Live updates are pushed over Server-Sent Events (`/api/events`).
-   * **Supabase**: when `SUPABASE_URL` and a server key are set, Supabase records are merged with the local store. Schema and RLS live in `supabase/migrations/`.
-   * A move to Cloudflare Workers is in progress; it replaces local file storage with Supabase and R2.
+3. **Persistence & sign-in**:
+   * **Supabase is the source of truth.** Each task is stored in `tasks.data` (the full workflow document) with filterable fields mirrored into columns; notifications live in `notifications`. Schema lives in `supabase/migrations/`.
+   * **Google Drive** archives review and final videos; **Google Sheets** is an export mirror updated after each change.
+   * **Sign-in is Supabase Auth.** Every person has a Supabase user id; their team comes from `workspace_members`. Accounts are provisioned with `scripts/provision-team.mjs` (see below).
+   * Review-video uploads are still cached on local disk before the Drive copy; moving that off-disk is part of the Cloudflare Workers migration.
 
 ---
 
@@ -29,9 +30,20 @@ A complete, full-stack Next.js web application that unifies **Brand**, **Content
 
 ```bash
 npm install
-cp .env.local.example .env   # fill in the integrations you need
+cp .env.local.example .env   # fill in Supabase + the integrations you need
+# apply supabase/migrations/*.sql in order (Supabase SQL editor or `supabase db push`)
 npm run dev                  # http://localhost:4500
 ```
+
+### Team accounts
+
+```bash
+node --env-file=.env scripts/provision-team.mjs            # dry run
+node --env-file=.env scripts/provision-team.mjs --apply    # create accounts + team memberships
+node --env-file=.env scripts/provision-team.mjs --invite --app-url=https://<deployed-url>   # email set-password links
+```
+
+Invite links open `/auth/confirm`, which signs the person in and takes them to their profile to choose a password.
 
 End-to-end tests (Selenium, needs Chrome): `npm run test:e2e` and `npm run test:e2e:video`. Set `BASE_URL` to test a deployed instance.
 
@@ -42,7 +54,7 @@ End-to-end tests (Selenium, needs Chrome): `npm run test:e2e` and `npm run test:
 ```text
 app/
   api/
-    auth/            # login, logout, signup, reset-password
+    auth/            # login, logout, signup, password change (Supabase Auth)
     tasks/           # task listing, brief creation, and per-task handoff actions
     approvals/[id]/  # Brand script & video review decisions
     events/          # SSE stream for dashboard updates (admin/events for Master Admin)
@@ -54,14 +66,16 @@ app/
   login/  profile/  page.js
 components/          # UnifiedDashboard, MasterAdminDashboard, PersonalSpace, ProfileClient, FinalVideoForm
 lib/
-  auth/              # session cookie, users, passwords, Supabase auth
+  auth/              # Supabase session, team directory, route guards
+  supabase/          # admin client + workspace lookup
   store/             # unified store and change events
   workflow/          # teams, contracts (zod), state machine & turnaround
   video/             # review-video storage and Google Drive archive
   notifications/     # Gmail, SMS, ntfy
   sheets/            # Google Sheets export
   catalog/           # Plix product catalog scraper
-data/                # seed data and product catalog
+data/                # product catalog
+scripts/             # team provisioning
 public/content-studio/  # legacy static Content Studio, embedded in Master Admin
 supabase/migrations/ # PostgreSQL schema & RLS
 docs/design/         # design previews

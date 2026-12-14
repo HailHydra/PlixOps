@@ -1,26 +1,30 @@
 import { NextResponse } from "next/server";
-import { CATEGORY_ROUTING, shouldRouteDirectlyToVideo } from "@/lib/workflow/constants";
+import { requireSession } from "@/lib/auth/guard";
+import { resolveCategoryRouting, shouldRouteDirectlyToVideo } from "@/lib/workflow/constants";
 import { transitionTask } from "@/lib/workflow/engine";
 import { mutateState } from "@/lib/store/unified-store";
 import { scheduleSheetSync } from "@/lib/sheets/sync";
 
 export async function POST(request, context) {
   try {
+    const auth = await requireSession(["brand"]);
+    if (auth.response) return auth.response;
+    const actor = auth.user.name || "Brand Approver";
     const { id } = await context.params;
 
-    const { result } = await mutateState(async ({ tasks }) => {
+    const { result } = await mutateState(async ({ tasks, users }) => {
       const index = tasks.findIndex((t) => t.id === id);
       if (index === -1) throw new Error(`Task ${id} not found`);
 
       const current = tasks[index];
-      const routing = CATEGORY_ROUTING[current.category] || { writerId: null, writerName: "Unassigned" };
+      const routing = resolveCategoryRouting(current.category, users);
       const routesDirectlyToVideo = shouldRouteDirectlyToVideo(current.contentType);
       const nextState = routesDirectlyToVideo ? "editing_queue" : "social_research";
 
       const updated = transitionTask(
         current,
         nextState,
-        "Brand Approver",
+        actor,
         routesDirectlyToVideo
           ? `Released ${current.contentType} brief directly to the Video queue.`
           : `Released brief to Content scripting queue.`
@@ -38,7 +42,7 @@ export async function POST(request, context) {
 
       tasks[index] = updated;
       return updated;
-    }, "Brand Approver");
+    }, actor);
 
     scheduleSheetSync(result);
     return NextResponse.json({ task: result });

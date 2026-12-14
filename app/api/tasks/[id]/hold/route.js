@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
+import { requireSession } from "@/lib/auth/guard";
 import { transitionTask } from "@/lib/workflow/engine";
 import { mutateState } from "@/lib/store/unified-store";
 import { scheduleSheetSync } from "@/lib/sheets/sync";
 
 export async function POST(_request, context) {
   try {
+    const auth = await requireSession(["performance"]);
+    if (auth.response) return auth.response;
+    const actor = auth.user.name || "Performance Marketer";
     const { id } = await context.params;
 
     const { result } = await mutateState(async ({ tasks }) => {
@@ -19,13 +23,13 @@ export async function POST(_request, context) {
       const updated = transitionTask(
         current,
         "publishing_failed",
-        "Performance Marketer",
+        actor,
         "Moved to On Hold"
       );
 
       tasks[index] = updated;
       return updated;
-    }, "Performance Marketer");
+    }, actor);
 
     scheduleSheetSync(result);
     return NextResponse.json({ task: result });

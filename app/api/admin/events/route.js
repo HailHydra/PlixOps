@@ -1,6 +1,6 @@
 import { getServerSession } from "@/lib/auth/session";
 import { subscribeToChanges } from "@/lib/store/unified-store";
-import { createServerSupabaseClient, hasSupabaseTrackerConfig } from "@/lib/master-admin/tracker-data";
+import { createAdminClient, hasSupabaseConfig } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
@@ -36,8 +36,8 @@ export async function GET() {
       let channel = null;
 
       try {
-        if (hasSupabaseTrackerConfig()) {
-          supabase = createServerSupabaseClient();
+        if (hasSupabaseConfig()) {
+          supabase = createAdminClient();
           channel = supabase
             .channel("master-admin-pipeline")
             .on("postgres_changes", { event: "*", schema: "public", table: "tasks" }, (payload) =>

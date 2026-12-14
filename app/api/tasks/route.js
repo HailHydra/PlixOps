@@ -32,7 +32,18 @@ export async function GET(request) {
 
 export async function POST(request) {
   try {
+    const sessionUser = await getServerSession();
+    if (!sessionUser) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+    }
+    if (!["brand", "administrator"].includes(sessionUser.role)) {
+      return NextResponse.json({ error: "Only the Brand team can create briefs." }, { status: 403 });
+    }
+
     const body = await request.json();
+    // Ownership comes from the verified session, not the request body.
+    body.brandOwnerId = sessionUser.id;
+    body.creatorId = sessionUser.id;
     if (!body.title) {
       body.title = String(body.hookName || "").trim() ||
         [body.product, body.contentType].filter(Boolean).join(" — ") ||
@@ -46,12 +57,18 @@ export async function POST(request) {
       );
     }
 
-    const newTask = initializeBrief(parsed.data, "Brand Manager");
+    const actor = sessionUser.name || "Brand Manager";
+    const { id: _clientId, ...input } = parsed.data;
 
-    const { result } = await mutateState(async ({ tasks }) => {
+    const { result } = await mutateState(async ({ tasks, users }) => {
+      const taken = new Set(tasks.map((task) => task.id));
+      let newTask;
+      do {
+        newTask = initializeBrief(input, actor, users);
+      } while (taken.has(newTask.id));
       tasks.unshift(newTask);
       return newTask;
-    }, "Brand Manager");
+    }, actor);
 
     scheduleSheetSync(result);
     return NextResponse.json({ task: result }, { status: 201 });

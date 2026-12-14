@@ -1,8 +1,11 @@
 import { subscribeToChanges } from "@/lib/store/unified-store";
+import { requireSession } from "@/lib/auth/guard";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
+  const auth = await requireSession();
+  if (auth.response) return auth.response;
   const encoder = new TextEncoder();
 
   let unsubscribe;

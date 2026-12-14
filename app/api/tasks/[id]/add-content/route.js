@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getServerSession } from "@/lib/auth/session";
 import { mutateState } from "@/lib/store/unified-store";
-import { CATEGORY_ROUTING } from "@/lib/workflow/constants";
+import { resolveCategoryRouting } from "@/lib/workflow/constants";
 
 function uniqueValues(values) {
   return [...new Set(values.filter(Boolean))];
@@ -56,7 +56,7 @@ export async function POST(request, context) {
       }
 
       const now = new Date().toISOString();
-      const routedWriterId = CATEGORY_ROUTING[source.category]?.writerId;
+      const routedWriterId = resolveCategoryRouting(source.category, users).writerId;
       const preferredWriterIds = [source.scriptOwnerId, source.contentOwnerId, routedWriterId];
       const writer = preferredWriterIds
         .map((writerId) => users.find((user) => user.id === writerId && user.role === "content"))

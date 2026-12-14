@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "@/lib/auth/session";
 import { mutateState } from "@/lib/store/unified-store";
 import { scheduleSheetSync } from "@/lib/sheets/sync";
-import { CATEGORY_ROUTING } from "@/lib/workflow/constants";
+import { resolveCategoryRouting } from "@/lib/workflow/constants";
 import { transitionTask } from "@/lib/workflow/engine";
 
 export async function POST(request, context) {
@@ -34,7 +34,7 @@ export async function POST(request, context) {
       );
     }
 
-    const { result } = await mutateState(async ({ tasks }) => {
+    const { result } = await mutateState(async ({ tasks, users }) => {
       const index = tasks.findIndex((task) => task.id === id);
       if (index === -1) {
         throw Object.assign(new Error(`Task ${id} not found`), { status: 404 });
@@ -60,7 +60,7 @@ export async function POST(request, context) {
       );
 
       if (isContentTarget) {
-        const fallbackWriter = CATEGORY_ROUTING[current.category];
+        const fallbackWriter = resolveCategoryRouting(current.category, users);
         const resolvedWriterId = current.scriptOwnerId || current.contentOwnerId || fallbackWriter?.writerId || null;
         if (resolvedWriterId) {
           updated.scriptOwnerId = resolvedWriterId;

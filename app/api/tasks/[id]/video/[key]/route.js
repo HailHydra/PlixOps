@@ -1,4 +1,5 @@
 import { getState } from "@/lib/store/unified-store";
+import { requireSession } from "@/lib/auth/guard";
 import { readReviewVideo } from "@/lib/video/storage";
 import { touchVideoArchiveAccess } from "@/lib/video/archive-maintenance";
 
@@ -6,6 +7,8 @@ export const runtime = "nodejs";
 
 export async function GET(request, context) {
   try {
+    const auth = await requireSession();
+    if (auth.response) return auth.response;
     const { id, key } = await context.params;
     const { tasks } = await getState();
     const task = tasks.find((item) => item.id === id);
