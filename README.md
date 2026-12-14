@@ -18,66 +18,54 @@ A complete, full-stack Next.js web application that unifies **Brand**, **Content
    * Instead of arbitrary target dates, the system records immutable timestamps for every handoff.
    * Automatically calculates turnaround time (hours and days) spent by each team and cumulative pipeline lead time (e.g., *Brand 14 Oct $\rightarrow$ Content 14 Oct $\rightarrow$ Video 15 Oct $\rightarrow$ Perf 20 Oct = 6.3 days total*).
 
-3. **Dual Persistence Architecture**:
-   * **Zero-Setup Local Mode**: Runs out of the box with atomic file storage (`.data/unified-state.json`), Server-Sent Events (`/api/events`), and seed data from `Brand Perf Edit.xlsx` (353 records).
-   * **Supabase / PostgreSQL Ready**: Full schema and Row-Level Security (RLS) migration included in `supabase/migrations/20261023160000_plix_unified_ops_schema.sql`.
+3. **Persistence**:
+   * **Local mode**: state is kept in `.data/unified-state.json` (git-ignored) and seeded from `data/workbook-data.json` and `data/mock-data.json`. Live updates are pushed over Server-Sent Events (`/api/events`).
+   * **Supabase**: when `SUPABASE_URL` and a server key are set, Supabase records are merged with the local store. Schema and RLS live in `supabase/migrations/`.
+   * A move to Cloudflare Workers is in progress; it replaces local file storage with Supabase and R2.
 
 ---
 
 ## 🚀 Quick Start (Local Run)
 
-From inside the `plix-unified-ops` folder:
-
 ```bash
-cd plix-unified-ops
 npm install
-npm run dev
+cp .env.local.example .env   # fill in the integrations you need
+npm run dev                  # http://localhost:4500
 ```
 
-Open [http://localhost:4500](http://localhost:4500) in your browser.
+End-to-end tests (Selenium, needs Chrome): `npm run test:e2e` and `npm run test:e2e:video`. Set `BASE_URL` to test a deployed instance.
 
 ---
 
 ## 📂 Project Structure
 
 ```text
-plix-unified-ops/
-├── app/
-│   ├── api/
-│   │   ├── tasks/route.js            # Team-scoped task listing & Brand brief creation
-│   │   ├── tasks/[id]/script/route.js # Content script submission gate
-│   │   ├── tasks/[id]/video/route.js  # Video cut submission gate
-│   │   ├── tasks/[id]/live/route.js   # Performance Go-Live gate
-│   │   ├── approvals/[id]/route.js   # Brand script & video review decisions
-│   │   └── events/route.js           # Realtime Server-Sent Events stream
-│   ├── globals.css                   # Responsive dark-theme styling
-│   ├── layout.js                     # Root layout
-│   └── page.js                       # Unified workspace dashboard & team switcher
-├── components/
-│   ├── Header.jsx                    # Top brand bar, team switcher & brief trigger
-│   ├── TaskBoard.jsx                 # Dynamic Kanban columns customized per team
-│   ├── TaskList.jsx                  # Table view with stage turnaround column
-│   ├── TaskCard.jsx                  # Task cards with hook names & elapsed duration
-│   ├── TaskDrawer.jsx                # Detail slide-out with deliverables & decisions
-│   ├── StageTimingTimeline.jsx       # Visual turnaround time breakdown
-│   ├── NewBriefModal.jsx             # Brand intake form with category auto-routing
-│   ├── SubmitScriptModal.jsx         # Content Google Docs handoff modal
-│   ├── SubmitVideoModal.jsx          # Video Google Drive handoff modal
-│   └── GoLiveModal.jsx               # Performance Go-Live execution modal
-├── lib/
-│   ├── store/
-│   │   └── unified-store.js          # Atomic file store & realtime event emitter
-│   └── workflow/
-│       ├── constants.js              # Teams, allowed states, category routing
-│       ├── contracts.js              # Zod validation schemas for all handoffs
-│       └── engine.js                 # State machine & turnaround calculation
-├── data/
-│   ├── workbook-data.json            # 353 tasks seeded from Brand Perf Edit.xlsx
-│   ├── mock-data.json                # User profiles & fixture tasks
-│   └── workflow.json                 # Core permission & transition matrix
-└── supabase/
-    └── migrations/
-        └── 20261023160000_plix_unified_ops_schema.sql # PostgreSQL schema & RLS
+app/
+  api/
+    auth/            # login, logout, signup, reset-password
+    tasks/           # task listing, brief creation, and per-task handoff actions
+    approvals/[id]/  # Brand script & video review decisions
+    events/          # SSE stream for dashboard updates (admin/events for Master Admin)
+    integrations/    # Google Drive OAuth
+    maintenance/     # video archive retention job
+    notifications/   # in-app, email and SMS notifications
+    products/        # Plix product catalog
+    health/          # health check
+  login/  profile/  page.js
+components/          # UnifiedDashboard, MasterAdminDashboard, PersonalSpace, ProfileClient, FinalVideoForm
+lib/
+  auth/              # session cookie, users, passwords, Supabase auth
+  store/             # unified store and change events
+  workflow/          # teams, contracts (zod), state machine & turnaround
+  video/             # review-video storage and Google Drive archive
+  notifications/     # Gmail, SMS, ntfy
+  sheets/            # Google Sheets export
+  catalog/           # Plix product catalog scraper
+data/                # seed data and product catalog
+public/content-studio/  # legacy static Content Studio, embedded in Master Admin
+supabase/migrations/ # PostgreSQL schema & RLS
+docs/design/         # design previews
+tests/selenium/      # end-to-end suites
 ```
 
 ---

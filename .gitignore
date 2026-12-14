@@ -21,6 +21,9 @@ node_modules/
 
 # Deployment and tooling output
 .vercel/
+.wrangler/
+.open-next/
+.dev.vars
 .turbo/
 coverage/
 
