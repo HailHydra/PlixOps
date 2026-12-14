@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "next dev --port 4500",
     "build": "next build",
-    "start": "next start --port 4500"
+    "start": "next start --port 4500",
+    "test:e2e": "node --test tests/selenium/functional.test.mjs",
+    "test:e2e:video": "node --test tests/selenium/video-and-handoff.test.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",
@@ -16,5 +18,8 @@
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "selenium-webdriver": "^4.51.0"
   }
 }
