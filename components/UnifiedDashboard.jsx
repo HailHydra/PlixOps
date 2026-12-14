@@ -3793,13 +3793,34 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
     try {
       let res;
       if (typeof window !== "undefined" && videoPayload instanceof File) {
-        const formData = new FormData();
-        formData.append("video", videoPayload);
-        formData.append("comment", comments || "");
-        formData.append("aspectRatio", "9:16");
+        // 1. Get a short-lived upload URL, 2. upload straight to R2, 3. submit the cut.
+        const fileType = videoPayload.type || "video/mp4";
+        const target = await fetch(`/api/tasks/${task.id}/video/upload-url`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ type: fileType, size: videoPayload.size }),
+        });
+        const upload = await target.json();
+        if (!target.ok) throw new Error(upload.error || "Could not start the video upload");
+
+        showToast("Uploading video…");
+        const put = await fetch(upload.uploadUrl, {
+          method: "PUT",
+          headers: { "Content-Type": upload.contentType || fileType },
+          body: videoPayload,
+        });
+        if (!put.ok) throw new Error(`Video upload failed (${put.status}). Please try again.`);
+
         res = await fetch(`/api/tasks/${task.id}/video`, {
           method: "POST",
-          body: formData,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            videoKey: upload.key,
+            videoName: videoPayload.name,
+            videoType: fileType,
+            comment: comments || "",
+            aspectRatio: "9:16",
+          }),
         });
       } else {
         res = await fetch(`/api/tasks/${task.id}/video`, {
