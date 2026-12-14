@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { transitionTask } from "@/lib/workflow/engine";
 import { mutateState } from "@/lib/store/unified-store";
+import { scheduleSheetSync } from "@/lib/sheets/sync";
 import { getServerSession } from "@/lib/auth/session";
 
 export async function POST(request, context) {
@@ -88,6 +89,7 @@ export async function POST(request, context) {
       return updated;
     }, actorName);
 
+    scheduleSheetSync(result);
     return NextResponse.json({ task: result });
   } catch (error) {
     return NextResponse.json({ error: error.message || "Failed to process approval" }, { status: 500 });

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { GoLiveSchema } from "@/lib/workflow/contracts";
 import { transitionTask } from "@/lib/workflow/engine";
 import { mutateState } from "@/lib/store/unified-store";
+import { scheduleSheetSync } from "@/lib/sheets/sync";
 
 export async function POST(_request, context) {
   try {
@@ -35,6 +36,7 @@ export async function POST(_request, context) {
       return updated;
     }, "Performance Marketer");
 
+    scheduleSheetSync(result);
     return NextResponse.json({ task: result });
   } catch (error) {
     return NextResponse.json({ error: error.message || "Failed to push live" }, { status: 500 });

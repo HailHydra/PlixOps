@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeft, Bell, Calendar as CalendarIcon, Check, CheckCheck, ChevronDown, CircleHelp, ExternalLink, FileText, Film,
+  ArrowLeft, Bell, Calendar as CalendarIcon, Check, CheckCheck, ChevronDown, ChevronLeft, CircleHelp, ExternalLink, FileText, Film,
   Folder, FolderOpen, LayoutDashboard, List, LogOut, Menu, MessageSquareWarning,
   PlayCircle, Plus, Rocket, Search, Send, Smartphone, Sparkles, UploadCloud, User, Video, X
 } from "lucide-react";
@@ -16,6 +16,7 @@ import {
   shouldRouteDirectlyToVideo,
 } from "@/lib/workflow/constants";
 import { MAX_REVIEW_VIDEO_MB } from "@/lib/video/constants";
+import { TEAM_USERS } from "@/lib/auth/users";
 import plixProductsCatalog from "@/data/plix-products.json";
 import { computePipelineMetrics, transitionTask } from "@/lib/workflow/engine";
 import {
@@ -31,7 +32,7 @@ const STATE = {
   script_changes_requested: { label: "Script changes", tone: "rose" },
   script_approval_pending: { label: "Brand script approval", tone: "amber" },
   editing_queue: { label: "Video queue", tone: "teal" },
-  editing_in_progress: { label: "Video production", tone: "blue" },
+  editing_in_progress: { label: "Working", tone: "blue" },
   changes_requested: { label: "Video changes", tone: "rose" },
   performance_changes_requested: { label: "On Hold", tone: "rose" },
   approval_pending: { label: "Brand video review", tone: "amber" },
@@ -60,16 +61,19 @@ const ROLE_COLUMNS = {
   ],
   edit: [
     ["editing_queue", "Video queue"],
+    ["editing_in_progress", "Working"],
     ["changes_requested", "Video changes"],
     ["approval_pending", "Video approval"],
   ],
   video: [
     ["editing_queue", "Video queue"],
+    ["editing_in_progress", "Working"],
     ["changes_requested", "Video changes"],
     ["approval_pending", "Video approval"],
   ],
   video_manager: [
     ["editing_queue", "Video queue"],
+    ["editing_in_progress", "Working"],
     ["changes_requested", "Video changes"],
     ["approval_pending", "Video approval"],
   ],
@@ -472,7 +476,7 @@ function buildTeamCommentHistory(task) {
   return comments.sort((left, right) => new Date(right.at || 0) - new Date(left.at || 0));
 }
 
-function TeamCommentHistory({ task }) {
+function TeamCommentHistory({ task, showDates = false }) {
   const comments = buildTeamCommentHistory(task);
   return (
     <section className="detail-section">
@@ -489,9 +493,9 @@ function TeamCommentHistory({ task }) {
                 <span>{entry.label}{entry.iteration ? ` · Iteration ${entry.iteration}` : ""}</span>
               </header>
               <p>{entry.comment}</p>
-              {(entry.actor || entry.at) && (
+              {(entry.actor || (showDates && entry.at)) && (
                 <footer>
-                  {entry.actor || entry.team}{entry.at ? ` · ${formatDateTime(entry.at)}` : ""}
+                  {entry.actor || entry.team}{showDates && entry.at ? ` · ${formatDateTime(entry.at)}` : ""}
                 </footer>
               )}
             </article>
@@ -507,6 +511,7 @@ function TeamCommentHistory({ task }) {
 function TaskCard({
   task,
   role,
+  currentUserId = null,
   writers = [],
   editors = [],
   users = [],
@@ -515,13 +520,24 @@ function TaskCard({
   onAssign,
   onAssignEditor,
 }) {
+  const isPerformanceCard = role === "performance";
   const isVideoTask = ["editing_queue", "editing_in_progress", "changes_requested", "performance_changes_requested", "approval_pending", "approved"].includes(task.state);
   const owner = (users || []).find((person) => person.id === (isVideoTask ? task.editorId : (task.scriptOwnerId || task.contentOwnerId)));
   const brandVideoFeedback = latestBrandVideoChangeRequest(task);
+  const assignedNudge =
+    currentUserId && role === "content" &&
+    task.writerAssignmentNudge?.targetUserId === currentUserId &&
+    (task.scriptOwnerId === currentUserId || task.contentOwnerId === currentUserId)
+      ? task.writerAssignmentNudge
+      : currentUserId && ["edit", "video"].includes(role) &&
+        task.editorAssignmentNudge?.targetUserId === currentUserId &&
+        task.editorId === currentUserId
+        ? task.editorAssignmentNudge
+        : null;
 
   return (
     <article
-      className="task-card"
+      className={`task-card ${assignedNudge ? "task-card-assigned-highlight" : ""}`}
       role="button"
       tabIndex={0}
       onClick={() => onOpen(task)}
@@ -532,6 +548,12 @@ function TaskCard({
         }
       }}
     >
+      {assignedNudge && (
+        <div className="card-assigned-banner">
+          <span>Task Assigned</span>
+          {assignedNudge.assignedBy && <small>by {assignedNudge.assignedBy}</small>}
+        </div>
+      )}
       <div className="task-card-top">
         <TaskHeaderBadges task={task} />
         <Status state={task.state} />
@@ -542,33 +564,43 @@ function TaskCard({
         <b>References</b>
         <CardReferences references={task.references || []} />
       </div>
-      <div className="requirement-preview">
-        <b>Brand Comments</b>
-        <span>{task.summary || "No comments provided."}</span>
-      </div>
-      {task.additionalComments && (
-        <div className="requirement-preview">
-          <b>Performance Additional Comments</b>
-          <span>{task.additionalComments}</span>
-        </div>
+      {!isPerformanceCard && (
+        <>
+          <div className="requirement-preview">
+            <b>Brand Comments</b>
+            <span>{task.summary || "No comments provided."}</span>
+          </div>
+          {task.additionalComments && (
+            <div className="requirement-preview">
+              <b>Performance Additional Comments</b>
+              <span>{task.additionalComments}</span>
+            </div>
+          )}
+          {brandVideoFeedback && task.state === "changes_requested" && (
+            <div className="requirement-preview" style={{ background: "#fff1f2", borderColor: "#fecdd3" }}>
+              <b style={{ color: "#9f1239" }}>Brand Change Request</b>
+              <span style={{ color: "#9f1239" }}>{brandVideoFeedback.decisionComment}</span>
+            </div>
+          )}
+        </>
       )}
-      {brandVideoFeedback && task.state === "changes_requested" && (
-        <div className="requirement-preview" style={{ background: "#fff1f2", borderColor: "#fecdd3" }}>
-          <b style={{ color: "#9f1239" }}>Brand Change Request</b>
-          <span style={{ color: "#9f1239" }}>{brandVideoFeedback.decisionComment}</span>
-        </div>
-      )}
-      {(task.scriptLink || task.videoLink || task.finalVideoUrl || task.sourceInputs?.videoUrl || task.sourceInputs?.scriptUrl) && (
+      {(isPerformanceCard
+        ? (task.finalVideoUrl || task.videoLink || task.sourceInputs?.videoUrl)
+        : (task.scriptLink || task.videoLink || task.finalVideoUrl || task.sourceInputs?.videoUrl || task.sourceInputs?.scriptUrl)) && (
         <div className="requirement-preview team-input-preview">
-          <b>Team Input</b>
+          <b>{isPerformanceCard ? "Video Deliverable" : "Team Input"}</b>
           <span>
-            {task.sourceInputs?.videoUrl || task.sourceInputs?.scriptUrl
-              ? "Source video and script attached"
-              : task.finalVideoUrl
-              ? "Final video attached"
-              : task.videoLink
-                ? "Video cut attached"
-                : "Script attached"}
+            {isPerformanceCard
+              ? (task.finalVideoUrl
+                ? "Masterlink & approved video ready"
+                : "Approved video attached")
+              : (task.sourceInputs?.videoUrl || task.sourceInputs?.scriptUrl
+                ? "Source video and script attached"
+                : task.finalVideoUrl
+                ? "Final video attached"
+                : task.videoLink
+                  ? "Video cut attached"
+                  : "Script attached")}
           </span>
         </div>
       )}
@@ -585,11 +617,12 @@ function TaskCard({
   );
 }
 
-function Board({ tasks, role, columns, writers, editors = [], users, canAssignEditor = false, onOpen, onAssign, onAssignEditor }) {
+function Board({ tasks, role, currentUserId = null, columns, writers, editors = [], users, canAssignEditor = false, onOpen, onAssign, onAssignEditor }) {
   const [columnSearches, setColumnSearches] = useState({});
+  const [mobileOpenColumn, setMobileOpenColumn] = useState(columns[0]?.[0] || null);
 
   return (
-    <div className={`kanban ${columns.length >= 4 ? "four-column-kanban" : ""}`}>
+    <div className={`kanban mobile-stage-board ${columns.length >= 4 ? "four-column-kanban" : ""}`}>
       {columns.map(([colKey, label]) => {
         const columnQuery = (columnSearches[colKey] || "").trim().toLowerCase();
         const columnItems = tasks.filter((task) => {
@@ -600,7 +633,10 @@ function Board({ tasks, role, columns, writers, editors = [], users, canAssignEd
             return task.state === "editing_queue" && Boolean(task.editorId);
           }
           if (colKey === "editing_queue") {
-            return task.state === "editing_queue" || task.state === "editing_in_progress";
+            return task.state === "editing_queue" && !task.editorId;
+          }
+          if (colKey === "editing_in_progress") {
+            return task.state === "editing_in_progress" || (task.state === "editing_queue" && Boolean(task.editorId));
           }
           if (colKey === "changes_requested") {
             return task.state === "changes_requested" || task.state === "performance_changes_requested";
@@ -632,11 +668,23 @@ function Board({ tasks, role, columns, writers, editors = [], users, canAssignEd
         const stateTone = STATE[colKey]?.tone || (colKey === "needs_assignment" ? "amber" : colKey === "assigned_queue" ? "blue" : "teal");
 
         return (
-          <section className="kanban-column" key={colKey}>
+          <section className={`kanban-column ${mobileOpenColumn === colKey ? "mobile-open" : ""}`} key={colKey}>
             <header>
               <span className={`column-dot ${stateTone}`} />
               <strong>{label}</strong>
               <b>{items.length}</b>
+              <button
+                type="button"
+                className="mobile-stage-toggle"
+                aria-expanded={mobileOpenColumn === colKey}
+                aria-controls={`board-stage-${colKey}`}
+                onClick={() => setMobileOpenColumn((current) => current === colKey ? null : colKey)}
+              >
+                <span className={`column-dot ${stateTone}`} />
+                <strong>{label}</strong>
+                <b>{items.length}</b>
+                <ChevronDown size={18} />
+              </button>
             </header>
             <label className="column-search section-search">
               <Search size={15} />
@@ -651,12 +699,13 @@ function Board({ tasks, role, columns, writers, editors = [], users, canAssignEd
                 aria-label={`Search ${label} cards`}
               />
             </label>
-            <div className="column-cards">
+            <div className="column-cards" id={`board-stage-${colKey}`}>
               {items.map((task) => (
                 <TaskCard
                   key={task.id}
                   task={task}
                   role={role}
+                  currentUserId={currentUserId}
                   writers={writers}
                   editors={editors}
                   users={users}
@@ -734,6 +783,7 @@ function BrandFolderView({ tasks, onOpen, onCreateBrief, writers = [], users = [
   const [folderView, setFolderView] = useState("board"); // Board view by default
   const [folderSearch, setFolderSearch] = useState("");
   const [sectionSearches, setSectionSearches] = useState({});
+  const [mobileOpenColumn, setMobileOpenColumn] = useState(null);
   const [groupBy, setGroupBy] = useState("category"); // "category" | "priority" | "state"
 
   const folders = useMemo(() => [
@@ -796,11 +846,12 @@ function BrandFolderView({ tasks, onOpen, onCreateBrief, writers = [], users = [
       ];
     } else if (groupBy === "category") {
       boardColumns = [
-        ["Skin", "Skin (Himani / Sanjeet)", "teal"],
+        ["Skin", "Skin (Amit / Sanjeet)", "teal"],
         ["Hair", "Hair (Zoha / Sidhharth)", "blue"],
         ["Nutra", "Nutra (Tanmay / Sindhura)", "amber"],
-        ["Joyun", "Joyun (Shama)", "rose"],
-        ["B2G2", "B2G2 & Global", "green"],
+        ["Joyun", "Joyun (Himani / Shama)", "rose"],
+        ["B2G2", "B2G2", "green"],
+        ["Global", "Global", "neutral"],
       ];
     } else if (groupBy === "priority") {
       boardColumns = [
@@ -896,7 +947,7 @@ function BrandFolderView({ tasks, onOpen, onCreateBrief, writers = [], users = [
         </div>
 
         {folderView === "board" ? (
-          <div className="kanban folder-kanban">
+          <div className="kanban folder-kanban mobile-stage-board">
             {boardColumns.map(([colKey, colLabel, tone]) => {
               const sectionSearchKey = `${activeFolder.id}:${groupBy}:${colKey}`;
               const sectionSearch = sectionSearches[sectionSearchKey] || "";
@@ -924,11 +975,23 @@ function BrandFolderView({ tasks, onOpen, onCreateBrief, writers = [], users = [
                 : unfilteredColItems;
 
               return (
-                <section className="kanban-column" key={colKey}>
+                <section className={`kanban-column ${mobileOpenColumn === colKey || (mobileOpenColumn === null && boardColumns[0]?.[0] === colKey) ? "mobile-open" : ""}`} key={colKey}>
                   <header>
                     <span className={`column-dot ${tone || "teal"}`} />
                     <strong>{colLabel}</strong>
                     <b>{colItems.length}</b>
+                    <button
+                      type="button"
+                      className="mobile-stage-toggle"
+                      aria-expanded={mobileOpenColumn === colKey || (mobileOpenColumn === null && boardColumns[0]?.[0] === colKey)}
+                      aria-controls={`folder-stage-${colKey}`}
+                      onClick={() => setMobileOpenColumn((current) => (current === colKey || (current === null && boardColumns[0]?.[0] === colKey)) ? "" : colKey)}
+                    >
+                      <span className={`column-dot ${tone || "teal"}`} />
+                      <strong>{colLabel}</strong>
+                      <b>{colItems.length}</b>
+                      <ChevronDown size={18} />
+                    </button>
                   </header>
                   <label className="column-search section-search">
                     <Search size={14} />
@@ -946,7 +1009,7 @@ function BrandFolderView({ tasks, onOpen, onCreateBrief, writers = [], users = [
                       aria-label={`Search ${colLabel} briefs`}
                     />
                   </label>
-                  <div className="column-cards">
+                  <div className="column-cards" id={`folder-stage-${colKey}`}>
                     {colItems.map((task) => (
                       <TaskCard
                         key={task.id}
@@ -1072,6 +1135,372 @@ function TaskList({ tasks = [], role, writers = [], editors = [], users = [], ca
           <span>Try another search or filter.</span>
         </div>
       )}
+    </section>
+  );
+}
+
+function buildAdminTimeline(task, users = []) {
+  if (!task) return [];
+  const items = [];
+  const resolveUserName = (id, fallback) => {
+    if (!id) return fallback || "Unassigned";
+    const found = (users || []).find((u) => u.id === id);
+    return found?.name || fallback || id;
+  };
+
+  const stageLabelFor = (stage) => {
+    switch (stage) {
+      case "draft": return "Brand Brief Draft";
+      case "social_research": return "Writer Queue";
+      case "script_approval_pending": return "Script Delivered to Brand";
+      case "script_changes_requested": return "Script Changes Requested";
+      case "editing_queue": return "Brand Script Approved";
+      case "editing_in_progress": return "Editor Working";
+      case "approval_pending": return "Video Delivered to Brand";
+      case "changes_requested": return "Video Changes Requested";
+      case "performance_changes_requested": return "Perf Requested Changes";
+      case "approved": return "Brand Video Approved";
+      case "ready_for_performance": return "Masterlink Delivered";
+      case "published": return "Live in Market";
+      default: return STATE[stage]?.label || String(stage || "").replace(/_/g, " ");
+    }
+  };
+
+  if (task.brandBriefCreatedAt) {
+    items.push({
+      id: "brief-created",
+      at: task.brandBriefCreatedAt,
+      kind: "stage",
+      title: "Brand Created",
+      assignee: resolveUserName(task.brandOwnerId || task.creatorId, "Brand Team"),
+    });
+  }
+
+  (task.stageHistory || []).forEach((entry, index) => {
+    if (!entry?.at) return;
+    if (entry.action === "assignment_change") {
+      items.push({
+        id: `assign-hist-${index}-${entry.at}`,
+        at: entry.at,
+        kind: "assignment",
+        title: entry.role === "editor" ? "Editor Assigned" : "Writer Assigned",
+        assignee: `${entry.fromName || "Unassigned"} -> ${entry.toName || "Unassigned"}`,
+      });
+      return;
+    }
+    items.push({
+      id: `stage-hist-${index}-${entry.at}`,
+      at: entry.at,
+      kind: "stage",
+      title: stageLabelFor(entry.stage),
+      assignee: entry.actor || "System",
+    });
+  });
+
+  (task.assignmentHistory || []).forEach((entry, index) => {
+    const alreadyLogged = items.some(
+      (item) => item.kind === "assignment" && item.at === entry.at
+    );
+    if (!alreadyLogged && entry.at) {
+      items.push({
+        id: entry.id || `assign-rec-${index}-${entry.at}`,
+        at: entry.at,
+        kind: "assignment",
+        title: entry.type === "editor" ? "Editor Assigned" : "Writer Assigned",
+        assignee: `${entry.fromName || "Unassigned"} -> ${entry.toName || "Unassigned"}`,
+      });
+    }
+  });
+
+  if (items.length <= 1) {
+    if (task.scriptSubmittedAt) {
+      items.push({
+        id: "script-sub",
+        at: task.scriptSubmittedAt,
+        kind: "stage",
+        title: "Script Delivered to Brand",
+        assignee: resolveUserName(task.scriptOwnerId || task.contentOwnerId, "Writer"),
+      });
+    }
+    if (task.editingStartedAt) {
+      items.push({
+        id: "edit-start",
+        at: task.editingStartedAt,
+        kind: "stage",
+        title: "Editor Assigned",
+        assignee: resolveUserName(task.editorId, "Editor"),
+      });
+    }
+    if (task.finalVideoSubmittedAt) {
+      items.push({
+        id: "final-vid",
+        at: task.finalVideoSubmittedAt,
+        kind: "stage",
+        title: "Masterlink Delivered",
+        assignee: resolveUserName(task.finalVideoSubmittedById || task.editorId, "Video Team"),
+      });
+    }
+    if (task.publishedAt) {
+      items.push({
+        id: "live-at",
+        at: task.publishedAt,
+        kind: "stage",
+        title: "Live in Market",
+        assignee: resolveUserName(task.publisherId, "Performance Team"),
+      });
+    }
+  }
+
+  return items
+    .filter((item) => item.at)
+    .sort((left, right) => new Date(left.at) - new Date(right.at));
+}
+
+function OpsAdminWorkspace({
+  tasks = [],
+  users = [],
+  writers = [],
+  editors = [],
+  onAssign,
+  onAssignEditor,
+  onBrandDecision,
+  onOpenDrawer,
+}) {
+  const [selectedTaskId, setSelectedTaskId] = useState(null);
+
+  useEffect(() => {
+    if (selectedTaskId && !tasks.some((t) => t.id === selectedTaskId)) {
+      setSelectedTaskId(null);
+    }
+  }, [tasks, selectedTaskId]);
+
+  const activeTask = selectedTaskId ? (tasks.find((t) => t.id === selectedTaskId) || null) : null;
+  const timeline = useMemo(() => buildAdminTimeline(activeTask, users), [activeTask, users]);
+
+  if (!tasks.length) {
+    return (
+      <div className="empty-results panel" style={{ padding: "40px" }}>
+        <Search size={24} />
+        <strong>No matching briefs</strong>
+        <span>Adjust your filters or search to inspect brief timelines and content.</span>
+      </div>
+    );
+  }
+
+  // Sheet-like UI when no row is selected; clicking a row hides the sheet and opens the split view
+  if (!activeTask) {
+    return (
+      <section className="admin-sheet panel">
+        <div className="admin-sheet-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Hook Name</th>
+                <th>Priority</th>
+                <th>Product & Category</th>
+                <th>Brief</th>
+                <th>Writer</th>
+                <th>Editor</th>
+                <th>Status</th>
+                <th>Updated</th>
+              </tr>
+            </thead>
+            <tbody>
+              {tasks.map((task) => {
+                const rowWriter = (users || []).find((u) => u.id === (task.scriptOwnerId || task.contentOwnerId));
+                const rowEditor = (users || []).find((u) => u.id === task.editorId);
+                const updatedAt = task.updatedAt || task.brandBriefCreatedAt;
+                return (
+                  <tr
+                    key={task.id}
+                    className="admin-sheet-row"
+                    onClick={() => setSelectedTaskId(task.id)}
+                  >
+                    <td className="admin-sheet-id">{task.id}</td>
+                    <td>
+                      <strong>{task.hookName || task.title}</strong>
+                      {task.hookName && task.title && task.hookName !== task.title && (
+                        <small>{task.title}</small>
+                      )}
+                    </td>
+                    <td><Priority value={task.priority} /></td>
+                    <td>
+                      <strong>{task.product}</strong>
+                      <small>{task.category} · {task.contentType}</small>
+                    </td>
+                    <td><BriefBadge task={task} /></td>
+                    <td>{rowWriter?.name || "Unassigned"}</td>
+                    <td>{rowEditor?.name || "Unassigned"}</td>
+                    <td><Status state={task.state} /></td>
+                    <td className="admin-sheet-date">{updatedAt ? formatDateTime(updatedAt) : "—"}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    );
+  }
+
+  const writer = (users || []).find((u) => u.id === (activeTask.scriptOwnerId || activeTask.contentOwnerId));
+  const editor = (users || []).find((u) => u.id === activeTask.editorId);
+  const masterlinkUrl = activeTask.finalVideoArchive?.webViewLink || activeTask.finalVideoUrl || "";
+  const isVideoPhase = ["editing_queue", "editing_in_progress", "changes_requested", "performance_changes_requested", "approval_pending", "approved", "ready_for_performance", "published"].includes(activeTask.state);
+
+  return (
+    <section className="admin-ops-workspace">
+      <div className="admin-split-topbar panel">
+        <button
+          type="button"
+          className="button"
+          onClick={() => setSelectedTaskId(null)}
+        >
+          <ChevronLeft size={16} /> Back to Sheet
+        </button>
+        <div className="admin-split-title">
+          <strong>{activeTask.hookName || activeTask.title}</strong>
+          <Priority value={activeTask.priority} />
+          <Status state={activeTask.state} />
+        </div>
+      </div>
+
+      {/* 2-Portion Split Screen */}
+      <div className="admin-split-pane">
+        {/* Left Portion: Clean Vertical Timeline */}
+        <div className="admin-timeline-panel panel">
+          <div className="section-title" style={{ marginBottom: "14px" }}>
+            <h3>Timeline</h3>
+            <span className="eyebrow">{timeline.length} steps</span>
+          </div>
+
+          <div className="admin-vertical-timeline">
+            {timeline.map((item) => (
+              <div key={item.id} className={`admin-timeline-node ${item.kind}`}>
+                <div className="admin-timeline-marker" />
+                <div className="admin-timeline-card">
+                  <div className="admin-timeline-head">
+                    <strong>{item.title}</strong>
+                    <time>{formatDateTime(item.at)}</time>
+                  </div>
+                  <div className="admin-timeline-assignee">{item.assignee}</div>
+                </div>
+              </div>
+            ))}
+            {!timeline.length && (
+              <p className="muted">No timeline events recorded yet.</p>
+            )}
+          </div>
+        </div>
+
+        {/* Right Portion: Tab Content (Videos, Script, References, Comments, Assignment) */}
+        <div className="admin-content-panel panel">
+            <div className="admin-content-header">
+              <div>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: "6px" }}>
+                  <TaskHeaderBadges task={activeTask} />
+                  <Status state={activeTask.state} />
+                </div>
+                <h2 style={{ margin: "0 0 4px", fontSize: "18px" }}>{activeTask.title}</h2>
+                <p style={{ margin: 0, fontSize: "13px", color: "#64748b" }}>
+                  {activeTask.product} · {activeTask.category} · Hook: <strong>{activeTask.hookName || "Not set"}</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                className="button"
+                onClick={() => onOpenDrawer(activeTask)}
+              >
+                Open Full Drawer
+              </button>
+            </div>
+
+            {/* Assignments */}
+            <section className="detail-section">
+              <div className="section-title"><h3>Assignments</h3></div>
+              <div className="detail-grid">
+                <div>
+                  <label>Content Writer</label>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", marginTop: "4px" }}>
+                    <span className="owner"><Avatar person={writer} small />{writer?.name || "Unassigned"}</span>
+                    <OwnerSelect task={activeTask} writers={writers} onChange={onAssign} compact />
+                  </div>
+                </div>
+                <div>
+                  <label>Video Editor</label>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", marginTop: "4px" }}>
+                    <span className="owner"><Avatar person={editor} small />{editor?.name || "Unassigned"}</span>
+                    {isVideoPhase && onAssignEditor && (
+                      <EditorSelect task={activeTask} editors={editors} onChange={onAssignEditor} compact />
+                    )}
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Videos & Deliverables */}
+            <section className="detail-section">
+              <div className="section-title"><h3>Videos & Deliverables</h3></div>
+              <VideoRevisionHistory task={activeTask} title="Video Cuts & Previews" showDates />
+              <div style={{ display: "grid", gap: "8px", marginTop: "12px" }}>
+                {masterlinkUrl && (
+                  <DrawerAssetLink href={masterlinkUrl} label="Open Masterlink Folder" />
+                )}
+                {activeTask.scriptLink && (
+                  <DrawerAssetLink href={activeTask.scriptLink} label="Open Script Doc" />
+                )}
+                {activeTask.liveUrl && (
+                  <DrawerAssetLink href={activeTask.liveUrl} label="Open Live Ad Link" />
+                )}
+              </div>
+            </section>
+
+            {/* References */}
+            <section className="detail-section">
+              <div className="section-title">
+                <h3>References</h3>
+                <span className="eyebrow">{(activeTask.references || []).length} attached</span>
+              </div>
+              <div className="references">
+                {(activeTask.references || []).length > 0 ? (
+                  (activeTask.references || []).map((ref, index) => {
+                    const href = extractReferenceUrl(ref);
+                    return href ? (
+                      <a href={href} target="_blank" rel="noreferrer" key={`${ref}-${index}`}>
+                        <ExternalLink size={14} />{referenceDisplayName(href)}
+                      </a>
+                    ) : (
+                      <span key={`${ref}-${index}`}><FileText size={14} />{ref}</span>
+                    );
+                  })
+                ) : (
+                  <span style={{ fontSize: "12px", color: "#8b928e", fontStyle: "italic" }}>No reference link attached</span>
+                )}
+              </div>
+            </section>
+
+            {/* Team Comments */}
+            <TeamCommentHistory task={activeTask} showDates />
+
+            {/* Pending Brand/Admin Approval Quick Gate */}
+            {["script_approval_pending", "approval_pending"].includes(activeTask.state) && onBrandDecision && (
+              <section className="detail-section">
+                <div className="section-title"><h3>Pending Approval</h3></div>
+                <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
+                  <button
+                    type="button"
+                    className="button primary"
+                    onClick={() => onBrandDecision(activeTask.id, "approved", activeTask.state === "script_approval_pending" ? "script" : "video", "")}
+                  >
+                    <Check size={15} />
+                    {activeTask.state === "script_approval_pending" ? "Approve Script" : "Approve Video"}
+                  </button>
+                </div>
+              </section>
+            )}
+          </div>
+      </div>
     </section>
   );
 }
@@ -1265,7 +1694,7 @@ function recordVideoRevisionAccess(taskId, version) {
   }).catch(() => {});
 }
 
-function VideoRevisionHistory({ task, title = "Video Revisions" }) {
+function VideoRevisionHistory({ task, title = "Video Revisions", showDates = false }) {
   const storedVersions = [...(task.versions || [])].sort(
     (left, right) => (Number(right.number) || 0) - (Number(left.number) || 0)
   );
@@ -1304,7 +1733,7 @@ function VideoRevisionHistory({ task, title = "Video Revisions" }) {
               <strong>Revision {versionNumber}</strong>
               <span>
                 {version.status || (index === 0 ? "Latest" : "Submitted")}
-                {version.submittedAt ? ` · ${formatDateTime(version.submittedAt)}` : ""}
+                {showDates && version.submittedAt ? ` · ${formatDateTime(version.submittedAt)}` : ""}
               </span>
             </header>
 
@@ -1376,6 +1805,7 @@ function ScriptHandoffSection({ task, role, viewerId, onSubmitScript, onSubmitVi
   const [requestChangesOpen, setRequestChangesOpen] = useState(false);
   const [contentChangeComment, setContentChangeComment] = useState("");
   const [performanceChangesOpen, setPerformanceChangesOpen] = useState(false);
+  const [performanceChangeTarget, setPerformanceChangeTarget] = useState("edit");
   const [performanceChangeComment, setPerformanceChangeComment] = useState("");
   const [addContentOpen, setAddContentOpen] = useState(false);
   const [additionalComments, setAdditionalComments] = useState("");
@@ -1522,7 +1952,7 @@ function ScriptHandoffSection({ task, role, viewerId, onSubmitScript, onSubmitVi
             {brandVideoFeedback.decidedBy && (
               <small style={{ display: "block", marginTop: "6px", color: "#be123c" }}>
                 Requested by {brandVideoFeedback.decidedBy}
-                {brandVideoFeedback.decidedAt ? ` · ${formatDateTime(brandVideoFeedback.decidedAt)}` : ""}
+                {role === "administrator" && brandVideoFeedback.decidedAt ? ` · ${formatDateTime(brandVideoFeedback.decidedAt)}` : ""}
               </small>
             )}
           </div>
@@ -1545,7 +1975,7 @@ function ScriptHandoffSection({ task, role, viewerId, onSubmitScript, onSubmitVi
                     <strong style={{ fontSize: "12px" }}>Version {version.number || previousVideoVersions.length - index}</strong>
                     <span style={{ fontSize: "11px", color: "#64748b" }}>
                       {(index === 0 && task.state === "changes_requested" ? "Changes requested" : version.status) || "Submitted"}
-                      {version.submittedAt ? ` · ${formatDateTime(version.submittedAt)}` : ""}
+                      {role === "administrator" && version.submittedAt ? ` · ${formatDateTime(version.submittedAt)}` : ""}
                     </span>
                   </div>
                   {versionUrl && !retentionCleaned && (
@@ -1685,15 +2115,12 @@ function ScriptHandoffSection({ task, role, viewerId, onSubmitScript, onSubmitVi
 
   // A live winner can seed a new Content Team brief without changing the live card.
   if (role === "performance" && task.state === "published") {
+    const masterlinkUrl = task.finalVideoArchive?.webViewLink || task.finalVideoUrl || task.videoLink;
     return (
       <div className="script-form">
         <div>
-          <span className="drawer-field-label">Video Link</span>
-          <DrawerAssetLink href={task.finalVideoUrl || task.videoLink} label="Open live video" emptyLabel="No video link is available." />
-        </div>
-        <div>
-          <span className="drawer-field-label">Script Link</span>
-          <DrawerAssetLink href={task.scriptLink} label="Open approved script" emptyLabel="No script link is available." />
+          <span className="drawer-field-label">Masterlink Folder</span>
+          <DrawerAssetLink href={masterlinkUrl} label="Open Masterlink Folder" emptyLabel="No masterlink folder is available." />
         </div>
         {addContentOpen && (
           <label>
@@ -1751,18 +2178,39 @@ function ScriptHandoffSection({ task, role, viewerId, onSubmitScript, onSubmitVi
   if (role === "performance" && ["ready_for_performance", "publishing_failed", "performance_changes_requested"].includes(task.state)) {
     const isReadyForLive = task.state === "ready_for_performance";
     const isVideoRedoPending = task.state === "performance_changes_requested";
+    const latestVersion = [...(task.versions || [])].sort(
+      (left, right) => (Number(right.number) || 0) - (Number(left.number) || 0)
+    )[0];
+    const previewVideoUrl = task.videoLink || latestVersion?.videoUrl || "";
+    const previewDriveEmbedUrl = getDriveEmbedUrl(previewVideoUrl);
     return (
       <div className="script-form">
         <div>
-          <span className="drawer-field-label">Video Link</span>
-          <DrawerAssetLink href={task.finalVideoUrl || task.videoLink} label="Open approved video" emptyLabel="No approved video link is available." />
-        </div>
-        {task.finalVideoArchive?.status === "archived" && task.finalVideoArchive.webViewLink && (
-          <DrawerAssetLink href={task.finalVideoArchive.webViewLink} label="Open permanent approved-video archive" />
-        )}
-        <div>
-          <span className="drawer-field-label">Script Link</span>
-          <DrawerAssetLink href={task.scriptLink} label="Open approved script" emptyLabel="No approved script link is available." />
+          <span className="drawer-field-label">Final Approved Video Preview</span>
+          {previewVideoUrl ? (
+            <div className="video-revision-player" style={{ marginTop: "6px" }}>
+              {previewDriveEmbedUrl ? (
+                <iframe
+                  src={previewDriveEmbedUrl}
+                  title="Final approved video preview"
+                  allow="autoplay"
+                />
+              ) : (
+                <video
+                  src={previewVideoUrl}
+                  controls
+                  playsInline
+                  preload="metadata"
+                >
+                  Your browser does not support the video tag.
+                </video>
+              )}
+            </div>
+          ) : (
+            <div style={{ padding: "14px", background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "6px", color: "#64748b", fontSize: "12px", marginTop: "6px" }}>
+              No approved video preview is available.
+            </div>
+          )}
         </div>
         {isVideoRedoPending ? (
           <div style={{ padding: "10px 12px", background: "#fff1f2", border: "1px solid #fecdd3", borderRadius: "8px", color: "#9f1239", fontSize: "12px" }}>
@@ -1771,16 +2219,43 @@ function ScriptHandoffSection({ task, role, viewerId, onSubmitScript, onSubmitVi
         ) : (
           <>
             {performanceChangesOpen && (
-              <label>
-                <span>Comments for Video Team</span>
-                <input
-                  autoFocus
-                  required
-                  value={performanceChangeComment}
-                  onChange={(event) => setPerformanceChangeComment(event.target.value)}
-                  placeholder="Explain what needs to be corrected in the video..."
-                />
-              </label>
+              <div style={{ display: "flex", flexDirection: "column", gap: "10px", padding: "12px", background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "8px" }}>
+                <div>
+                  <span className="drawer-field-label" style={{ display: "block", marginBottom: "6px" }}>Send changes to</span>
+                  <div style={{ display: "flex", gap: "8px" }}>
+                    <button
+                      type="button"
+                      className={`button ${performanceChangeTarget === "edit" ? "primary" : ""}`}
+                      onClick={() => setPerformanceChangeTarget("edit")}
+                    >
+                      Edit (Video Team)
+                    </button>
+                    <button
+                      type="button"
+                      className={`button ${performanceChangeTarget === "content" ? "primary" : ""}`}
+                      onClick={() => setPerformanceChangeTarget("content")}
+                    >
+                      Content (Content Team)
+                    </button>
+                  </div>
+                </div>
+                <label>
+                  <span>{performanceChangeTarget === "content" ? "Comments for Content Team" : "Comments for Edit / Video Team"}</span>
+                  <textarea
+                    autoFocus
+                    required
+                    rows={3}
+                    maxLength={4000}
+                    value={performanceChangeComment}
+                    onChange={(event) => setPerformanceChangeComment(event.target.value)}
+                    placeholder={
+                      performanceChangeTarget === "content"
+                        ? "Explain what needs to be changed in the script or content..."
+                        : "Explain what needs to be corrected in the video edit..."
+                    }
+                  />
+                </label>
+              </div>
             )}
             <div className="script-actions">
               {isReadyForLive && (performanceChangesOpen ? (
@@ -1790,6 +2265,7 @@ function ScriptHandoffSection({ task, role, viewerId, onSubmitScript, onSubmitVi
                     type="button"
                     onClick={() => {
                       setPerformanceChangesOpen(false);
+                      setPerformanceChangeTarget("edit");
                       setPerformanceChangeComment("");
                     }}
                   >
@@ -1799,9 +2275,10 @@ function ScriptHandoffSection({ task, role, viewerId, onSubmitScript, onSubmitVi
                     className="button changes"
                     type="button"
                     disabled={!performanceChangeComment.trim()}
-                    onClick={() => onRequestVideoChanges(task, performanceChangeComment.trim())}
+                    onClick={() => onRequestVideoChanges(task, performanceChangeComment.trim(), performanceChangeTarget)}
                   >
-                    <MessageSquareWarning size={15} />Send redo to Video Team
+                    <MessageSquareWarning size={15} />
+                    {performanceChangeTarget === "content" ? "Send changes to Content Team" : "Send changes to Edit Team"}
                   </button>
                 </>
               ) : (
@@ -1913,7 +2390,7 @@ function Drawer({
     </section>
   );
 
-  const upstreamCommentsSection = <TeamCommentHistory task={task} />;
+  const upstreamCommentsSection = <TeamCommentHistory task={task} showDates={isAdmin} />;
 
   return (
     <>
@@ -1940,9 +2417,9 @@ function Drawer({
             <>
               {/* Universal information order: references, upstream comments, then team input. */}
               {referencesSection}
-              {upstreamCommentsSection}
+              {!isPerformanceView && upstreamCommentsSection}
 
-              {(task.sourceInputs?.videoUrl || task.sourceInputs?.scriptUrl || task.sourceInputs?.liveUrl) && (
+              {(task.sourceInputs?.videoUrl || (!isPerformanceView && task.sourceInputs?.scriptUrl) || task.sourceInputs?.liveUrl) && (
                 <section className="detail-section">
                   <div className="section-title">
                     <h3>Source Inputs from Live Campaign</h3>
@@ -1951,7 +2428,7 @@ function Drawer({
                     {task.sourceInputs?.videoUrl && (
                       <DrawerAssetLink href={task.sourceInputs.videoUrl} label="Open source video" />
                     )}
-                    {task.sourceInputs?.scriptUrl && (
+                    {!isPerformanceView && task.sourceInputs?.scriptUrl && (
                       <DrawerAssetLink href={task.sourceInputs.scriptUrl} label="Open source script" />
                     )}
                     {task.sourceInputs?.liveUrl && (
@@ -1975,7 +2452,7 @@ function Drawer({
                     <Status state={task.state} />
                   </div>
 
-                  <VideoRevisionHistory task={task} />
+                  <VideoRevisionHistory task={task} showDates={isAdmin} />
                   <div hidden>
                   {/* Legacy latest-only preview; revision history above is the visible review surface. */}
                   {task.videoLink ? (
@@ -2080,7 +2557,7 @@ function Drawer({
                     <Status state={task.state} />
                   </div>
 
-                  <VideoRevisionHistory task={task} title="All Submitted Revisions" />
+                  <VideoRevisionHistory task={task} title="All Submitted Revisions" showDates={isAdmin} />
                   {task.finalVideoArchive?.status === "archived" && task.finalVideoArchive.webViewLink && (
                     <DrawerAssetLink href={task.finalVideoArchive.webViewLink} label="Open permanently archived final video" />
                   )}
@@ -2439,8 +2916,33 @@ function NewBriefModal({ onClose, onSubmit }) {
   const defaultBrief = "video";
   const defaultCategory = "Nutra";
 
-  // Dynamic products list initialized from catalog, expandable with user-added products
+  // Dynamic products list initialized from catalog, synced with scraped Plix products & expandable by user
   const [products, setProducts] = useState(plixProductsCatalog.products || []);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/products")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !Array.isArray(data?.products) || data.products.length === 0) return;
+        setProducts((prev) => {
+          const byName = new Map();
+          data.products.forEach((p) => {
+            if (p?.name) byName.set(p.name.toLowerCase(), p);
+          });
+          prev.forEach((p) => {
+            if (p?.name && !byName.has(p.name.toLowerCase())) {
+              byName.set(p.name.toLowerCase(), p);
+            }
+          });
+          return [...byName.values()];
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const [formData, setFormData] = useState({
     hookName: "",
@@ -2465,10 +2967,12 @@ function NewBriefModal({ onClose, onSubmit }) {
   const handleBriefTypeChange = (newBriefType) => {
     const allowed = CONTENT_TYPES_BY_BRIEF[newBriefType] || [];
     const nextType = allowed.includes(formData.contentType) ? formData.contentType : allowed[0];
+    const briefCategoryMap = { joyun: "Joyun", b2g2: "B2G2", global: "Global" };
     setFormData((prev) => ({
       ...prev,
       briefType: newBriefType,
       contentType: nextType,
+      ...(briefCategoryMap[newBriefType] ? { category: briefCategoryMap[newBriefType] } : {}),
     }));
   };
 
@@ -2529,8 +3033,8 @@ function NewBriefModal({ onClose, onSubmit }) {
                   <option value="video">Video</option>
                   <option value="ai">AI</option>
                   <option value="joyun">Joyun</option>
-                  <option value="global">Global</option>
                   <option value="b2g2">B2G2</option>
+                  <option value="global">Global</option>
                 </select>
               </label>
 
@@ -2767,7 +3271,7 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
   const editors = users.filter((p) => ["edit", "video"].includes(p.role) && !p.isTeamLead);
 
   // User Identity & Role Authentication strictly bound to authenticated login session
-  const currentUserId = sessionUser?.id || "usr-isha";
+  const currentUserId = sessionUser?.id || "usr-sanjeet";
   const currentUser = users.find((p) => p.id === currentUserId) || sessionUser || users[0];
   const currentRole = currentUser?.role || "brand";
   const normalizedTeam = normalizeRole(currentRole);
@@ -2795,6 +3299,8 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
   const [modalOpen, setModalOpen] = useState(false);
   const [submitVideoModalOpen, setSubmitVideoModalOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [dismissedNudgeIds, setDismissedNudgeIds] = useState([]);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notifications, setNotifications] = useState(initialNotifications.length ? initialNotifications : INITIAL_NOTIFICATIONS);
   const [devicePushActive, setDevicePushActive] = useState(false);
@@ -2805,6 +3311,78 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
   // Sync device notification permission on mount
   useEffect(() => {
     setDevicePushActive(NotificationService.isDevicePermissionGranted());
+  }, []);
+
+  useEffect(() => {
+    if (!currentUserId || typeof window === "undefined") return;
+    try {
+      const raw = window.localStorage.getItem(`plixops_dismissed_nudges_${currentUserId}`);
+      if (raw) setDismissedNudgeIds(JSON.parse(raw));
+    } catch (_) {}
+  }, [currentUserId]);
+
+  const dismissAssignmentNudge = (nudgeId) => {
+    setDismissedNudgeIds((prev) => {
+      const next = prev.includes(nudgeId) ? prev : [...prev, nudgeId];
+      if (currentUserId && typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem(`plixops_dismissed_nudges_${currentUserId}`, JSON.stringify(next));
+        } catch (_) {}
+      }
+      return next;
+    });
+  };
+
+  const assignmentNudges = useMemo(() => {
+    if (!currentUserId) return [];
+    const list = [];
+    if (currentRole === "content") {
+      tasks.forEach((task) => {
+        const nudge = task.writerAssignmentNudge;
+        if (
+          nudge &&
+          nudge.targetUserId === currentUserId &&
+          (task.scriptOwnerId === currentUserId || task.contentOwnerId === currentUserId) &&
+          !dismissedNudgeIds.includes(nudge.id)
+        ) {
+          list.push(nudge);
+        }
+      });
+    } else if (["edit", "video"].includes(currentRole)) {
+      tasks.forEach((task) => {
+        const nudge = task.editorAssignmentNudge;
+        if (
+          nudge &&
+          nudge.targetUserId === currentUserId &&
+          task.editorId === currentUserId &&
+          !dismissedNudgeIds.includes(nudge.id)
+        ) {
+          list.push(nudge);
+        }
+      });
+    }
+    return list.sort((a, b) => new Date(b.assignedAt || 0) - new Date(a.assignedAt || 0));
+  }, [tasks, currentRole, currentUserId, dismissedNudgeIds]);
+
+  useEffect(() => {
+    let active = true;
+    const syncNotifications = async () => {
+      try {
+        const res = await fetch("/api/notifications", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (active && Array.isArray(data.notifications)) {
+          setNotifications(data.notifications);
+        }
+      } catch (_) {}
+    };
+    const intervalId = setInterval(syncNotifications, 15000);
+    window.addEventListener("focus", syncNotifications);
+    return () => {
+      active = false;
+      clearInterval(intervalId);
+      window.removeEventListener("focus", syncNotifications);
+    };
   }, []);
 
   // Calendar and dispatch planning is restricted to administrators and Video Team leads.
@@ -2900,6 +3478,11 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
       emailStatus: "dispatched",
     };
     setNotifications((prev) => [newNotif, ...prev]);
+    void fetch("/api/notifications", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(newNotif),
+    }).catch(() => {});
 
     // 2. Trigger native OS / Device notification banner
     NotificationService.sendDeviceAlert(title, message, task.id);
@@ -2942,6 +3525,11 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
 
   const markAllNotificationsRead = () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    void fetch("/api/notifications", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ markAllRead: true }),
+    }).catch(() => {});
     showToast("All notifications marked as read");
   };
 
@@ -2953,23 +3541,33 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
     const teamTasks = tasks.filter((t) => allowed.includes(t.state));
 
     if (currentRole === "brand") {
-      // Video reviews are shared by the Brand Team; other work keeps its
-      // existing owner/category routing.
+      const isSeededBrandUser = TEAM_USERS.some((u) => u.id === currentUserId && u.role === "brand");
       return teamTasks.filter((task) => {
-        if (task.state === "approval_pending") return true;
-
         const isAssignedApprover = CATEGORY_ROUTING[task.category]?.approverIds?.includes(currentUserId);
         const isBrandOwner = task.brandOwnerId === currentUserId;
         const isCreator = task.creatorId === currentUserId;
-        const isUnassignedBrand = !task.brandOwnerId && (!CATEGORY_ROUTING[task.category]?.approverIds?.length || currentUserId === "usr-isha");
+
+        if (!isSeededBrandUser) {
+          return isBrandOwner || isCreator || isAssignedApprover;
+        }
+
+        if (task.state === "approval_pending") return true;
+        const isUnassignedBrand = !task.brandOwnerId && (!CATEGORY_ROUTING[task.category]?.approverIds?.length || currentUserId === "usr-sanjeet");
         return isAssignedApprover || isBrandOwner || isCreator || isUnassignedBrand;
       });
     }
 
+    if (currentRole === "content") {
+      return teamTasks.filter((task) => {
+        const isUnassignedContent = !task.scriptOwnerId && !task.contentOwnerId;
+        return isUnassignedContent || task.scriptOwnerId === currentUserId || task.contentOwnerId === currentUserId;
+      });
+    }
+
     if (["edit", "video"].includes(currentRole)) {
-      // Every Video Team member and editing manager can submit eligible cuts
-      // from the shared production queue to Brand.
-      return teamTasks;
+      // Editing managers see everyone's Working tasks; normal editors only see unassigned queue items and their own assigned work.
+      if (isEditingManager) return teamTasks;
+      return teamTasks.filter((task) => !task.editorId || task.editorId === currentUserId);
     }
 
     return teamTasks;
@@ -2977,9 +3575,10 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
 
   const availableCategories = useMemo(() => {
     const preferredOrder = ["Skin", "Hair", "Nutra", "Joyun", "B2G2", "Global"];
-    const visibleCategories = [...new Set(
-      roleTasks.map((task) => task.category || "Uncategorized")
-    )];
+    const visibleCategories = [...new Set([
+      ...preferredOrder,
+      ...roleTasks.map((task) => task.category || "Uncategorized"),
+    ])];
     return visibleCategories.sort((left, right) => {
       const leftIndex = preferredOrder.indexOf(left);
       const rightIndex = preferredOrder.indexOf(right);
@@ -2998,7 +3597,8 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
       const matchesStatus = status === "all" || (
         status === "needs_assignment" ? (task.state === "editing_queue" && !task.editorId) :
         status === "assigned_queue" ? (task.state === "editing_queue" && Boolean(task.editorId)) :
-        status === "editing_queue" ? (task.state === "editing_queue" || task.state === "editing_in_progress") :
+        status === "editing_queue" ? (task.state === "editing_queue" && !task.editorId) :
+        status === "editing_in_progress" ? (task.state === "editing_in_progress" || (task.state === "editing_queue" && Boolean(task.editorId))) :
         status === "approval_pending" ? (task.state === "approval_pending" || task.state === "approved") :
         status === "changes_requested" ? (["changes_requested", "performance_changes_requested"].includes(task.state)) :
         status === "publishing_failed" ? (["publishing_failed", "performance_changes_requested"].includes(task.state)) :
@@ -3097,9 +3697,10 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
       } else {
         const sentDirectlyToVideo = newTask.state === "editing_queue";
         showToast(sentDirectlyToVideo ? "New brief sent directly to Video queue" : "New brief released to Content queue");
+        const assignedWriter = routing.writerId ? users.find((u) => u.id === routing.writerId) : null;
         const recipients = sentDirectlyToVideo
           ? users.filter((user) => ["edit", "video"].includes(user.role))
-          : [users.find((u) => u.id === routing.writerId) || users.find((u) => u.role === "content")].filter(Boolean);
+          : (assignedWriter ? [assignedWriter] : users.filter((u) => u.role === "content"));
         dispatchWorkflowHandoffNotification({
           targetTeam: sentDirectlyToVideo ? "video" : "content",
           eventType: sentDirectlyToVideo ? NOTIFICATION_EVENTS.BRIEF_SENT_TO_VIDEO : NOTIFICATION_EVENTS.BRIEF_RELEASED,
@@ -3284,33 +3885,53 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
     }
   };
 
-  const handleRequestVideoChanges = async (task, comment) => {
+  const handleRequestVideoChanges = async (task, comment, target = "edit") => {
     try {
       const response = await fetch(`/api/tasks/${encodeURIComponent(task.id)}/performance-changes`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ comment }),
+        body: JSON.stringify({ comment, target }),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Failed to request video changes");
+      if (!response.ok) throw new Error(data.error || "Failed to request changes");
 
       const updated = data.task;
       setTasks((items) => items.map((item) => (item.id === task.id ? updated : item)));
       setSelectedId(null);
-      showToast("Video redo requested — card moved to On Hold");
 
-      const videoTeam = users.filter((user) => ["edit", "video"].includes(user.role));
-      dispatchWorkflowHandoffNotification({
-        targetTeam: "video",
-        eventType: NOTIFICATION_EVENTS.PERFORMANCE_VIDEO_REWORK,
-        title: "Performance Requested Video Changes",
-        message: `${currentUser?.name} requested a video redo for "${task.title}" (${task.id}): ${comment}`,
-        task: updated,
-        recipientUsers: videoTeam,
-        customNote: comment,
-      });
+      if (target === "content") {
+        const contentOwner = users.find((user) =>
+          user.id === (updated.scriptOwnerId || updated.contentOwnerId)
+        ) || users.find((user) => user.role === "content");
+        showToast(`Content changes requested — sent to ${contentOwner?.name || "Content Team"}`);
+        dispatchWorkflowHandoffNotification({
+          targetTeam: "content",
+          eventType: NOTIFICATION_EVENTS.CONTENT_REWORK_REQUESTED,
+          title: "Performance Requested Content Changes",
+          message: `${currentUser?.name} requested content changes for "${task.title}" (${task.id}): ${comment}`,
+          task: updated,
+          recipientUser: contentOwner,
+          customNote: comment,
+        });
+      } else {
+        const assignedEditor = users.find((user) =>
+          user.id === (updated.editorId || updated.videoSubmittedById || updated.finalVideoSubmittedById)
+        );
+        const videoTeam = users.filter((user) => ["edit", "video"].includes(user.role));
+        showToast(`Video redo requested — sent to ${assignedEditor?.name || "Video Team"}`);
+        dispatchWorkflowHandoffNotification({
+          targetTeam: "video",
+          eventType: NOTIFICATION_EVENTS.PERFORMANCE_VIDEO_REWORK,
+          title: "Performance Requested Video Changes",
+          message: `${currentUser?.name} requested a video redo for "${task.title}" (${task.id}): ${comment}`,
+          task: updated,
+          recipientUser: assignedEditor || undefined,
+          recipientUsers: assignedEditor ? undefined : videoTeam,
+          customNote: comment,
+        });
+      }
     } catch (error) {
-      showToast(error.message || "Failed to request video changes");
+      showToast(error.message || "Failed to request changes");
     }
   };
 
@@ -3453,13 +4074,30 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
 
   return (
     <div className="app-shell">
+      {mobileMenuOpen && (
+        <button
+          type="button"
+          className="mobile-sidebar-backdrop"
+          aria-label="Close navigation menu"
+          onClick={() => setMobileMenuOpen(false)}
+        />
+      )}
+
       {/* Sidebar: ONLY SHOWS THIS USER'S ROLE-AUTHORIZED WORKSPACE */}
       {/* Other teams' dashboards are NOT visible in this navigation! */}
-      <aside className="sidebar">
+      <aside className={mobileMenuOpen ? "sidebar mobile-open" : "sidebar"}>
         <div className="brand">
           <div className="brand-mark-logo">
             <img src="/plix-ops-logo.png" alt="Plix Ops" />
           </div>
+          <button
+            type="button"
+            className="mobile-sidebar-close"
+            onClick={() => setMobileMenuOpen(false)}
+            aria-label="Close navigation menu"
+          >
+            <X size={18} />
+          </button>
         </div>
 
         <div className="workspace">
@@ -3476,37 +4114,37 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
         <nav>
           <label>Workspaces</label>
           {currentRole === "brand" && (
-            <button className={activeTab === "workspace" ? "active" : ""} onClick={() => setActiveTab("workspace")}>
+            <button className={activeTab === "workspace" ? "active" : ""} onClick={() => { setActiveTab("workspace"); setMobileMenuOpen(false); }}>
               <Sparkles size={20} />
               <span>Brand Team</span>
             </button>
           )}
           {currentRole === "content" && (
-            <button className={activeTab === "workspace" ? "active" : ""} onClick={() => setActiveTab("workspace")}>
+            <button className={activeTab === "workspace" ? "active" : ""} onClick={() => { setActiveTab("workspace"); setMobileMenuOpen(false); }}>
               <FileText size={20} />
               <span>Content Team</span>
             </button>
           )}
           {(currentRole === "edit" || currentRole === "video") && (
-            <button className={activeTab === "workspace" ? "active" : ""} onClick={() => setActiveTab("workspace")}>
+            <button className={activeTab === "workspace" ? "active" : ""} onClick={() => { setActiveTab("workspace"); setMobileMenuOpen(false); }}>
               <Video size={20} />
               <span>Video Team</span>
             </button>
           )}
           {currentRole === "performance" && (
-            <button className={activeTab === "workspace" ? "active" : ""} onClick={() => setActiveTab("workspace")}>
+            <button className={activeTab === "workspace" ? "active" : ""} onClick={() => { setActiveTab("workspace"); setMobileMenuOpen(false); }}>
               <Rocket size={20} />
               <span>Performance Team</span>
             </button>
           )}
           {currentRole === "administrator" && (
             <>
-              <button className={activeTab === "workspace" ? "active" : ""} onClick={() => setActiveTab("workspace")}>
+              <button className={activeTab === "workspace" ? "active" : ""} onClick={() => { setActiveTab("workspace"); setMobileMenuOpen(false); }}>
                 <LayoutDashboard size={20} />
                 <span>All Operations</span>
               </button>
               <label style={{ marginTop: "16px" }}>Integrations</label>
-              <button className={activeTab === "integrations" ? "active" : ""} onClick={() => setActiveTab("integrations")}>
+              <button className={activeTab === "integrations" ? "active" : ""} onClick={() => { setActiveTab("integrations"); setMobileMenuOpen(false); }}>
                 <UploadCloud size={20} />
                 <span>Google Drive</span>
               </button>
@@ -3516,13 +4154,48 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
           {(currentRole === "administrator" || isEditingManager) && (
             <>
               <label style={{ marginTop: "16px" }}>Analytics & Planning</label>
-              <button className={activeTab === "personal" ? "active" : ""} onClick={() => setActiveTab("personal")}>
+              <button className={activeTab === "personal" ? "active" : ""} onClick={() => { setActiveTab("personal"); setMobileMenuOpen(false); }}>
                 <CalendarIcon size={20} />
                 <span>Team Calendar & Dispatch</span>
               </button>
             </>
           )}
         </nav>
+
+        {(currentRole === "content" || ["edit", "video"].includes(currentRole)) && assignmentNudges.length > 0 && (
+          <div className="sidebar-nudge-board" aria-label="Assigned task reminders">
+            <div className="sidebar-nudge-head">
+              <span>Assigned to You</span>
+              <b>{assignmentNudges.length}</b>
+            </div>
+            <div className="sidebar-nudge-list">
+              {assignmentNudges.map((nudge) => (
+                <div key={nudge.id} className="sidebar-nudge-item">
+                  <button
+                    type="button"
+                    className="sidebar-nudge-open"
+                    onClick={() => {
+                      setSelectedId(nudge.taskId);
+                      setMobileMenuOpen(false);
+                      dismissAssignmentNudge(nudge.id);
+                    }}
+                  >
+                    <strong>{nudge.hookName || nudge.taskId}</strong>
+                    <small>{nudge.taskId} · Assigned by {nudge.assignedBy || "Lead"}</small>
+                  </button>
+                  <button
+                    type="button"
+                    className="sidebar-nudge-dismiss"
+                    aria-label="Dismiss reminder"
+                    onClick={() => dismissAssignmentNudge(nudge.id)}
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="sidebar-foot">
           <i />Active: {currentUser?.name}
@@ -3533,7 +4206,15 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
       {/* Main Shell */}
       <div className="main-shell">
         <header className="topbar">
-          <button className="mobile-menu"><Menu /></button>
+          <button
+            type="button"
+            className="mobile-menu"
+            aria-label="Toggle navigation menu"
+            aria-expanded={mobileMenuOpen}
+            onClick={() => setMobileMenuOpen((prev) => !prev)}
+          >
+            <Menu />
+          </button>
           <label className="global-search">
             <Search size={20} />
             <input
@@ -3588,7 +4269,15 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
                 </div>
               </div>
 
-              <div style={{ borderTop: "1px solid #edf0ed", marginTop: "10px", paddingTop: "10px" }}>
+              <div style={{ borderTop: "1px solid #edf0ed", marginTop: "10px", paddingTop: "10px", display: "grid", gap: "8px" }}>
+                <a
+                  href="/profile"
+                  className="button"
+                  style={{ width: "100%", justifyContent: "center", textDecoration: "none" }}
+                >
+                  <User size={15} />
+                  Profile & Reset Password
+                </a>
                 <button
                   className="button danger"
                   style={{ width: "100%", justifyContent: "center" }}
@@ -3621,35 +4310,6 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
                 </div>
               </header>
 
-              {/* Device & SMS Notification Channels */}
-              <div className="notification-channel-bar">
-                <div className="channel-item">
-                  <Smartphone size={13} />
-                  <span>SMS Target: <strong>{currentUser?.phone || PRIMARY_NOTIFICATION_PHONE}</strong></span>
-                </div>
-                <div style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" }}>
-                  <a
-                    href={`https://ntfy.sh/plix-${(currentUser?.phone || PRIMARY_NOTIFICATION_PHONE).replace(/[^0-9]/g, "").slice(-10)}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="device-toggle-btn active"
-                    style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", gap: "5px" }}
-                    title="Open free live alert stream on phone"
-                  >
-                    <span className="channel-dot green" />
-                    Free Phone Alerts
-                  </a>
-                  <button
-                    className={`device-toggle-btn ${devicePushActive ? "active" : ""}`}
-                    onClick={handleToggleDevicePush}
-                    title="Toggle OS Device Push Notifications"
-                  >
-                    <span className={`channel-dot ${devicePushActive ? "green" : "gray"}`} />
-                    {devicePushActive ? "Desktop: ON" : "Enable Desktop"}
-                  </button>
-                </div>
-              </div>
-
               {/* Notifications List */}
               <div className="notifications-list">
                 {teamNotifications.length === 0 ? (
@@ -3666,6 +4326,11 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
                       onClick={() => {
                         setSelectedId(n.taskId);
                         setNotifications((prev) => prev.map((item) => item.id === n.id ? { ...item, read: true } : item));
+                        void fetch("/api/notifications", {
+                          method: "PATCH",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ id: n.id }),
+                        }).catch(() => {});
                         setNotificationsOpen(false);
                       }}
                     >
@@ -3675,13 +4340,7 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
                           <strong>{n.title}</strong>
                           <time>{formatDateTime(n.createdAt)}</time>
                         </div>
-                        <p>{n.message}</p>
-                        <div className="notification-item-tags">
-                          <span className="task-ref-tag">{n.taskId}</span>
-                          <span className="sms-sent-tag">
-                            <Check size={11} /> SMS Dispatched ({n.recipientPhone})
-                          </span>
-                        </div>
+                        <p>{String(n.message || "").replace(/\s*\(PLX-[^)]+\)/gi, "")}</p>
                       </div>
                     </article>
                   ))
@@ -3738,8 +4397,8 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
               <button className={brief === "video" ? "active" : ""} onClick={() => setBrief("video")}>Video</button>
               <button className={brief === "ai" ? "active" : ""} onClick={() => setBrief("ai")}>AI</button>
               <button className={brief === "joyun" ? "active" : ""} onClick={() => setBrief("joyun")}>Joyun</button>
-              <button className={brief === "global" ? "active" : ""} onClick={() => setBrief("global")}>Global</button>
               <button className={brief === "b2g2" ? "active" : ""} onClick={() => setBrief("b2g2")}>B2G2</button>
+              <button className={brief === "global" ? "active" : ""} onClick={() => setBrief("global")}>Global</button>
             </div>
 
             <div className="filter">
@@ -3771,7 +4430,7 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
               </select>
             </div>
 
-            {["content", "edit", "video", "performance"].includes(currentRole) && (
+            {["brand", "content", "edit", "video", "performance", "administrator"].includes(currentRole) && (
               <div className="filter">
                 <select
                   value={categoryFilter}
@@ -3788,7 +4447,7 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
 
             <span className="result-count">{filtered.length} {brief === "all" ? "total" : brief} briefs</span>
 
-            {!isBrandTeam && (
+            {!isBrandTeam && currentRole !== "administrator" && (
               <div className="view-toggle">
                 <button className={view === "list" ? "active" : ""} onClick={() => setView("list")}><List size={18} />List</button>
                 <button className={view === "board" ? "active" : ""} onClick={() => setView("board")}><LayoutDashboard size={18} />Board</button>
@@ -3796,7 +4455,7 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
             )}
           </section>
 
-          {/* Brand Team: Folder Explorer / Other Teams (Video, Content, Perf, Admin): Kanban Board or List */}
+          {/* Brand Team: Folder Explorer / Admin: Horizontal Tabs + Split Timeline / Other Teams: Kanban Board or List */}
           {isBrandTeam ? (
             <BrandFolderView
               tasks={filtered}
@@ -3806,10 +4465,22 @@ export default function UnifiedDashboard({ initialTasks = [], initialUsers = [],
               users={users}
               onAssign={assignWriter}
             />
+          ) : currentRole === "administrator" ? (
+            <OpsAdminWorkspace
+              tasks={filtered}
+              users={users}
+              writers={writers}
+              editors={editors}
+              onAssign={assignWriter}
+              onAssignEditor={assignEditor}
+              onBrandDecision={handleBrandDecision}
+              onOpenDrawer={(t) => setSelectedId(t.id)}
+            />
           ) : view === "board" ? (
             <Board
               tasks={filtered}
               role={currentRole}
+              currentUserId={currentUserId}
               columns={columns}
               writers={writers}
               editors={editors}

@@ -5,6 +5,7 @@ import { saveReviewVideo, deleteReviewVideo, readReviewVideo } from "@/lib/video
 import { archiveLinkedVideo, archiveUploadedVideo } from "@/lib/video/drive-archive";
 import { scheduleVideoArchiveCleanup } from "@/lib/video/archive-maintenance";
 import { getServerSession } from "@/lib/auth/session";
+import { scheduleSheetSync } from "@/lib/sheets/sync";
 
 export const runtime = "nodejs";
 
@@ -132,6 +133,7 @@ export async function POST(request, context) {
     }, sessionUser.name || "Video Team");
 
     scheduleVideoArchiveCleanup();
+    scheduleSheetSync(result);
     return NextResponse.json({ task: result });
   } catch (error) {
     if (asset) await deleteReviewVideo(asset).catch(() => {});

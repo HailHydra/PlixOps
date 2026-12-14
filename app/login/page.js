@@ -2,26 +2,29 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { TEAM_USERS } from "@/lib/auth/users";
 
 export default function LoginPage() {
+  const [mode, setMode] = useState("signin"); // "signin" | "signup"
+  const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [phone, setPhone] = useState("");
+  const [teamRole, setTeamRole] = useState("content");
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const router = useRouter();
 
-  async function handleLogin(e, directUser = null) {
-    if (e) e.preventDefault();
+  async function handleLogin(e) {
+    e.preventDefault();
     setLoading(true);
     setMessage("");
-
-    const targetEmail = directUser ? directUser.email : email;
 
     try {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: targetEmail }),
+        body: JSON.stringify({ email, password }),
       });
 
       const data = await res.json();
@@ -37,67 +40,171 @@ export default function LoginPage() {
     }
   }
 
+  async function handleSignUp(e) {
+    e.preventDefault();
+    setLoading(true);
+    setMessage("");
+
+    if (!/^[^@\s]+@plixlife\.com$/i.test(email.trim())) {
+      setMessage("Only @plixlife.com email addresses can register.");
+      setLoading(false);
+      return;
+    }
+
+    const isVideoManager = teamRole === "video_manager";
+    const team = isVideoManager ? "edit" : teamRole;
+
+    try {
+      const res = await fetch("/api/auth/signup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fullName,
+          email,
+          password,
+          phone,
+          team,
+          isTeamLead: isVideoManager,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Sign up failed");
+      }
+
+      router.push("/");
+      router.refresh();
+    } catch (err) {
+      setMessage(err.message || "Could not create account");
+      setLoading(false);
+    }
+  }
+
   return (
     <main className="login-page">
-      <form className="login-card" onSubmit={handleLogin}>
-        <div className="brand-logo-large">
-          <img src="/plix-ops-logo.png" alt="Plix Ops" />
-        </div>
-        <div>
-          <span className="eyebrow">Plix Ops</span>
-          <h1>Sign in to Plix Ops</h1>
-          <p>Sign in with your team credentials to access your isolated workspace.</p>
+      <section className="login-content">
+        <div className="login-content-inner">
+          <div className="brand-logo-large login-logo">
+            <img src="/plix-ops-logo.png" alt="Plix Ops" />
+          </div>
+
+          <div className="login-intro">
+            <span className="login-eyebrow">Your creative workspace</span>
+            <h1>{mode === "signin" ? <>Welcome back<span> to Plix Ops.</span></> : <>Make great work<span> together.</span></>}</h1>
+            <p>{mode === "signin" ? "Sign in to keep your team, tasks, and ideas moving." : "Create your account and join the team workspace."}</p>
+          </div>
+
+          <form className="login-card" onSubmit={mode === "signin" ? handleLogin : handleSignUp}>
+        <div className="queue-tabs login-tabs">
+          <button
+            type="button"
+            className={mode === "signin" ? "active" : ""}
+            onClick={() => { setMode("signin"); setMessage(""); }}
+          >
+            Sign In
+          </button>
+          <button
+            type="button"
+            className={mode === "signup" ? "active" : ""}
+            onClick={() => { setMode("signup"); setMessage(""); }}
+          >
+            Create Account
+          </button>
         </div>
 
+        {mode === "signup" && (
+          <label>
+            <span>Full name</span>
+            <input
+              type="text"
+              required
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              placeholder="Full name"
+            />
+          </label>
+        )}
+
         <label>
-          <span>Email address</span>
+          <span>Email</span>
           <input
             type="email"
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="e.g. himani@plix.com"
+            placeholder={mode === "signup" ? "you@plixlife.com" : "you@plix.com"}
           />
         </label>
 
-        <button className="button primary" disabled={loading}>
-          {loading ? "Signing in…" : "Sign In with Email"}
+        <label>
+          <span>Password</span>
+          <div className="login-password-field">
+            <input
+              type={showPassword ? "text" : "password"}
+              required
+              minLength={mode === "signup" ? 6 : undefined}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Password"
+              className="login-password-input"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((prev) => !prev)}
+              className="login-password-toggle"
+              aria-label={showPassword ? "Hide password" : "Show password"}
+            >
+              {showPassword ? "Hide" : "Show"}
+            </button>
+          </div>
+        </label>
+
+        {mode === "signup" && (
+          <>
+            <label>
+              <span>Team Role</span>
+              <select
+                value={teamRole}
+                onChange={(e) => setTeamRole(e.target.value)}
+              >
+                <option value="brand">Brand Team</option>
+                <option value="content">Content Team</option>
+                <option value="edit">Video Editor</option>
+                <option value="video_manager">Editing Manager</option>
+                <option value="performance">Performance Team</option>
+                <option value="administrator">Operations Admin</option>
+              </select>
+            </label>
+
+            <label>
+              <span>Phone</span>
+              <input
+                type="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="+91 ..."
+              />
+            </label>
+          </>
+        )}
+
+        <button type="submit" className="button primary" disabled={loading}>
+          {loading
+            ? (mode === "signin" ? "Signing in…" : "Creating account…")
+            : (mode === "signin" ? "Sign In" : "Create Account")}
         </button>
 
-        {message && <p className="login-message" style={{ color: "#bd4b54", background: "#fae7e8" }}>{message}</p>}
-
-        <div style={{ borderTop: "1px solid #eef0ee", paddingTop: "18px" }}>
-          <span className="eyebrow" style={{ display: "block", marginBottom: "12px" }}>
-            Or 1-Click Sign-In by Team Role:
-          </span>
-          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-            {TEAM_USERS.map((user) => (
-              <button
-                type="button"
-                key={user.id}
-                className="button"
-                style={{
-                  justifyContent: "space-between",
-                  padding: "10px 14px",
-                  borderRadius: "14px",
-                  textAlign: "left",
-                }}
-                disabled={loading}
-                onClick={() => handleLogin(null, user)}
-              >
-                <span>
-                  <strong>{user.name}</strong>
-                  <small style={{ display: "block", color: "#858a87", fontSize: "11px" }}>{user.email}</small>
-                </span>
-                <span className="status" style={{ fontSize: "10px", padding: "4px 8px" }}>
-                  {user.teamName}
-                </span>
-              </button>
-            ))}
-          </div>
+        {message && <p className="login-message" role="alert">{message}</p>}
+          </form>
         </div>
-      </form>
+      </section>
+      <aside className="login-art" aria-label="Plix Ops creative team collaborating">
+        <div className="login-art-caption">
+          <span className="login-art-rule" />
+          <p>One team. Every idea in motion.</p>
+        </div>
+      </aside>
     </main>
   );
 }
-

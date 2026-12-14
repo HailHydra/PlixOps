@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getServerSession } from "@/lib/auth/session";
 import { mutateState } from "@/lib/store/unified-store";
+import { scheduleSheetSync } from "@/lib/sheets/sync";
 import { transitionTask } from "@/lib/workflow/engine";
 
 const VIDEO_WORK_STATES = ["editing_queue", "editing_in_progress", "changes_requested", "performance_changes_requested"];
@@ -67,6 +68,7 @@ export async function POST(request, context) {
       return updated;
     }, sessionUser.name || "Video Team");
 
+    scheduleSheetSync(result);
     return NextResponse.json({ task: result });
   } catch (error) {
     return NextResponse.json(

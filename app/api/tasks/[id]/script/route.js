@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { SimilarVideoHandoffSchema, SubmitScriptSchema } from "@/lib/workflow/contracts";
 import { transitionTask } from "@/lib/workflow/engine";
 import { mutateState } from "@/lib/store/unified-store";
+import { scheduleSheetSync } from "@/lib/sheets/sync";
 import { getServerSession } from "@/lib/auth/session";
 
 export async function POST(request, context) {
@@ -102,6 +103,7 @@ export async function POST(request, context) {
       return updated;
     }, sessionUser.name || "Content Team");
 
+    scheduleSheetSync(result);
     return NextResponse.json({
       task: result,
       destinationTeam: result.state === "editing_queue" ? "video" : "brand",

@@ -4,6 +4,7 @@ import { filterTasksForUser, initializeBrief } from "@/lib/workflow/engine";
 import { getState, mutateState } from "@/lib/store/unified-store";
 import { getServerSession } from "@/lib/auth/session";
 import { scheduleVideoArchiveCleanup } from "@/lib/video/archive-maintenance";
+import { scheduleSheetSync } from "@/lib/sheets/sync";
 
 export async function GET(request) {
   try {
@@ -52,6 +53,7 @@ export async function POST(request) {
       return newTask;
     }, "Brand Manager");
 
+    scheduleSheetSync(result);
     return NextResponse.json({ task: result }, { status: 201 });
   } catch (error) {
     return NextResponse.json({ error: error.message || "Failed to create brief" }, { status: 500 });

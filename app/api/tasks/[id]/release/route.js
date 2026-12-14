@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { CATEGORY_ROUTING, shouldRouteDirectlyToVideo } from "@/lib/workflow/constants";
 import { transitionTask } from "@/lib/workflow/engine";
 import { mutateState } from "@/lib/store/unified-store";
+import { scheduleSheetSync } from "@/lib/sheets/sync";
 
 export async function POST(request, context) {
   try {
@@ -39,6 +40,7 @@ export async function POST(request, context) {
       return updated;
     }, "Brand Approver");
 
+    scheduleSheetSync(result);
     return NextResponse.json({ task: result });
   } catch (error) {
     return NextResponse.json(

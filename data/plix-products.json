@@ -2,67 +2,531 @@
   "meta": {
     "source": "https://www.plixlife.com/collection/r-all-products/302",
     "sourceLabel": "Plix official product catalogue",
-    "asOf": "2026-10-19"
+    "asOf": "2026-12-14",
+    "lastScrapedAt": "2026-12-14T08:11:02.603Z",
+    "scrapedCount": 81,
+    "addedCount": 0
   },
   "products": [
-    { "name": "Apple Cider Vinegar Effervescent", "category": "Nutra" },
-    { "name": "Apple Cider Vinegar CQR Plus", "category": "Nutra" },
-    { "name": "ACV Multi Power", "category": "Nutra" },
-    { "name": "ACV Prebiotic Soda", "category": "Nutra" },
-    { "name": "Probiotics + Apple Cider Vinegar Effervescent", "category": "Nutra" },
-    { "name": "L-Carnitine ACV", "category": "Nutra" },
-    { "name": "Glowy Skin Effervescent", "category": "Skin" },
-    { "name": "Glowy Mito Plus Effervescent", "category": "Skin" },
-    { "name": "Collagen Booster", "category": "Skin" },
-    { "name": "Acne Fighter Effervescent", "category": "Skin" },
-    { "name": "Dewy Skin Effervescent", "category": "Skin" },
-    { "name": "Skin Hydration Duo", "category": "Skin" },
-    { "name": "Guava Glow Regime", "category": "Skin" },
-    { "name": "Guava 10% Vitamin C Serum", "category": "Skin" },
-    { "name": "Guava Glow Sunscreen", "category": "Skin" },
-    { "name": "Guava Under Eye Gel", "category": "Skin" },
-    { "name": "Guava Moisturizer", "category": "Skin" },
-    { "name": "Guava Juicy Cleanser", "category": "Skin" },
-    { "name": "Pineapple De-Pigmentation Serum", "category": "Skin" },
-    { "name": "Pineapple Depigmentation Advanced Sunscreen", "category": "Skin" },
-    { "name": "Pineapple Moisturizer", "category": "Skin" },
-    { "name": "Pineapple Juicy Cleanser", "category": "Skin" },
-    { "name": "Pineapple Pearl Burst Serum", "category": "Skin" },
-    { "name": "Jamun Active Acne Serum", "category": "Skin" },
-    { "name": "Jamun Acne Marks Serum", "category": "Skin" },
-    { "name": "Jamun Moisturizer", "category": "Skin" },
-    { "name": "Jamun Juicy Cleanser", "category": "Skin" },
-    { "name": "Pomegranate Youth Renewal Night Cream", "category": "Skin" },
-    { "name": "Pomegranate Youth Renewal Juicy Cleanser", "category": "Skin" },
-    { "name": "Avocado Ceramide Juicy Cleanser", "category": "Skin" },
-    { "name": "Watermelon Hydration Serum Stick", "category": "Skin" },
-    { "name": "Rosemary Hair Growth Serum", "category": "Hair" },
-    { "name": "Rosemary Advanced Hair Growth Microneedle Serum", "category": "Hair" },
-    { "name": "Rosemary Anti-Hairfall Shampoo", "category": "Hair" },
-    { "name": "Rosemary Conditioner", "category": "Hair" },
-    { "name": "Rosemary Anti Hairfall Treatment Advanced Hair Mask", "category": "Hair" },
-    { "name": "Rosemary Anti-Hairfall Advanced Kit", "category": "Hair" },
-    { "name": "Hibiscus Bond Repair Advanced Shampoo", "category": "Hair" },
-    { "name": "Hibiscus Bond Repair Advanced Conditioner", "category": "Hair" },
-    { "name": "Hibiscus Bond Repair Advanced Shampoo & Conditioner", "category": "Hair" },
-    { "name": "Hibiscus Frizz Control Hair Serum", "category": "Hair" },
-    { "name": "Hibiscus 10-in-1 Bond Repair Serum", "category": "Hair" },
-    { "name": "Neem Anti-Dandruff Shampoo & Conditioner", "category": "Hair" },
-    { "name": "Hydrangea Volumizing Advanced Hair Shampoo", "category": "Hair" },
-    { "name": "Women's Hair Supplement", "category": "Hair" },
-    { "name": "Men's Hair Supplement", "category": "Hair" },
-    { "name": "Advanced DHT Blocker", "category": "Hair" },
-    { "name": "Shilajit Effervescent", "category": "Nutra" },
-    { "name": "Tri-Magnesium Plus Tablets", "category": "Nutra" },
-    { "name": "Creatine HCl Effervescent Tablets", "category": "Nutra" },
-    { "name": "Super Strength Fermented Yeast Protein", "category": "Nutra" },
-    { "name": "Evolve Protein", "category": "Nutra" },
-    { "name": "Ashwa Calm Effervescent", "category": "Nutra" },
-    { "name": "Ultra Vitality Effervescent", "category": "Nutra" },
-    { "name": "Happy Tummy Effervescent", "category": "Nutra" },
-    { "name": "Immune Boost", "category": "Nutra" },
-    { "name": "Tender Coconut Water", "category": "Nutra" },
-    { "name": "Deep Sleep Mints", "category": "Nutra" },
-    { "name": "Alpha Boost", "category": "Nutra" }
+    {
+      "name": "Apple Cider Vinegar Effervescent",
+      "category": "Nutra"
+    },
+    {
+      "name": "Apple Cider Vinegar CQR Plus",
+      "category": "Nutra"
+    },
+    {
+      "name": "ACV Multi Power",
+      "category": "Nutra"
+    },
+    {
+      "name": "ACV Prebiotic Soda",
+      "category": "Nutra"
+    },
+    {
+      "name": "Probiotics + Apple Cider Vinegar Effervescent",
+      "category": "Nutra"
+    },
+    {
+      "name": "L-Carnitine ACV",
+      "category": "Nutra"
+    },
+    {
+      "name": "Glowy Skin Effervescent",
+      "category": "Skin"
+    },
+    {
+      "name": "Glowy Mito Plus Effervescent",
+      "category": "Skin"
+    },
+    {
+      "name": "Collagen Booster",
+      "category": "Skin"
+    },
+    {
+      "name": "Acne Fighter Effervescent",
+      "category": "Skin"
+    },
+    {
+      "name": "Dewy Skin Effervescent",
+      "category": "Skin"
+    },
+    {
+      "name": "Skin Hydration Duo",
+      "category": "Skin"
+    },
+    {
+      "name": "Guava Glow Regime",
+      "category": "Skin"
+    },
+    {
+      "name": "Guava 10% Vitamin C Serum",
+      "category": "Skin"
+    },
+    {
+      "name": "Guava Glow Sunscreen",
+      "category": "Skin"
+    },
+    {
+      "name": "Guava Under Eye Gel",
+      "category": "Skin"
+    },
+    {
+      "name": "Guava Moisturizer",
+      "category": "Skin"
+    },
+    {
+      "name": "Guava Juicy Cleanser",
+      "category": "Skin"
+    },
+    {
+      "name": "Pineapple De-Pigmentation Serum",
+      "category": "Skin"
+    },
+    {
+      "name": "Pineapple Depigmentation Advanced Sunscreen",
+      "category": "Skin"
+    },
+    {
+      "name": "Pineapple Moisturizer",
+      "category": "Skin"
+    },
+    {
+      "name": "Pineapple Juicy Cleanser",
+      "category": "Skin"
+    },
+    {
+      "name": "Pineapple Pearl Burst Serum",
+      "category": "Skin"
+    },
+    {
+      "name": "Jamun Active Acne Serum",
+      "category": "Skin"
+    },
+    {
+      "name": "Jamun Acne Marks Serum",
+      "category": "Skin"
+    },
+    {
+      "name": "Jamun Moisturizer",
+      "category": "Skin"
+    },
+    {
+      "name": "Jamun Juicy Cleanser",
+      "category": "Skin"
+    },
+    {
+      "name": "Pomegranate Youth Renewal Night Cream",
+      "category": "Skin"
+    },
+    {
+      "name": "Pomegranate Youth Renewal Juicy Cleanser",
+      "category": "Skin"
+    },
+    {
+      "name": "Avocado Ceramide Juicy Cleanser",
+      "category": "Skin"
+    },
+    {
+      "name": "Watermelon Hydration Serum Stick",
+      "category": "Skin"
+    },
+    {
+      "name": "Rosemary Hair Growth Serum",
+      "category": "Hair"
+    },
+    {
+      "name": "Rosemary Advanced Hair Growth Microneedle Serum",
+      "category": "Hair"
+    },
+    {
+      "name": "Rosemary Anti-Hairfall Shampoo",
+      "category": "Hair"
+    },
+    {
+      "name": "Rosemary Conditioner",
+      "category": "Hair"
+    },
+    {
+      "name": "Rosemary Anti Hairfall Treatment Advanced Hair Mask",
+      "category": "Hair"
+    },
+    {
+      "name": "Rosemary Anti-Hairfall Advanced Kit",
+      "category": "Hair"
+    },
+    {
+      "name": "Hibiscus Bond Repair Advanced Shampoo",
+      "category": "Hair"
+    },
+    {
+      "name": "Hibiscus Bond Repair Advanced Conditioner",
+      "category": "Hair"
+    },
+    {
+      "name": "Hibiscus Bond Repair Advanced Shampoo & Conditioner",
+      "category": "Hair"
+    },
+    {
+      "name": "Hibiscus Frizz Control Hair Serum",
+      "category": "Hair"
+    },
+    {
+      "name": "Hibiscus 10-in-1 Bond Repair Serum",
+      "category": "Hair"
+    },
+    {
+      "name": "Neem Anti-Dandruff Shampoo & Conditioner",
+      "category": "Hair"
+    },
+    {
+      "name": "Hydrangea Volumizing Advanced Hair Shampoo",
+      "category": "Hair"
+    },
+    {
+      "name": "Women's Hair Supplement",
+      "category": "Hair"
+    },
+    {
+      "name": "Men's Hair Supplement",
+      "category": "Hair"
+    },
+    {
+      "name": "Advanced DHT Blocker",
+      "category": "Hair"
+    },
+    {
+      "name": "Shilajit Effervescent",
+      "category": "Nutra"
+    },
+    {
+      "name": "Tri-Magnesium Plus Tablets",
+      "category": "Nutra"
+    },
+    {
+      "name": "Creatine HCl Effervescent Tablets",
+      "category": "Nutra"
+    },
+    {
+      "name": "Super Strength Fermented Yeast Protein",
+      "category": "Nutra"
+    },
+    {
+      "name": "Evolve Protein",
+      "category": "Nutra"
+    },
+    {
+      "name": "Ashwa Calm Effervescent",
+      "category": "Nutra"
+    },
+    {
+      "name": "Ultra Vitality Effervescent",
+      "category": "Nutra"
+    },
+    {
+      "name": "Happy Tummy Effervescent",
+      "category": "Nutra"
+    },
+    {
+      "name": "Immune Boost",
+      "category": "Nutra"
+    },
+    {
+      "name": "Tender Coconut Water",
+      "category": "Nutra"
+    },
+    {
+      "name": "Deep Sleep Mints",
+      "category": "Nutra"
+    },
+    {
+      "name": "Alpha Boost",
+      "category": "Nutra"
+    },
+    {
+      "name": "Apple Cider Vinegar Effervescent with the mother",
+      "category": "Nutra"
+    },
+    {
+      "name": "Guava Glow Regime with Cleanser, Toner, 10% Vitamin C & Moisturizer",
+      "category": "Skin"
+    },
+    {
+      "name": "Rosemary Anti-Hairfall Advanced Kit with Shampoo, Conditioner & Serum",
+      "category": "Hair"
+    },
+    {
+      "name": "Glowy Skin Bubbly Effervescent Tablets with 600 mg L-Glutathione",
+      "category": "Skin"
+    },
+    {
+      "name": "Jamun Active Acne Range With Salicylic Acid For Pimples & Breakouts",
+      "category": "Skin"
+    },
+    {
+      "name": "Rosemary Anti-Hair Fall Advanced Shampoo (For Stronger, Fuller Hair )",
+      "category": "Hair"
+    },
+    {
+      "name": "Rosemary Hair Growth Advanced Serum (Helps Reduce Hair Fall & Promotes Hair Growth)",
+      "category": "Hair"
+    },
+    {
+      "name": "Guava Fresh Eyes Puddin' Under Eye Gel",
+      "category": "Skin"
+    },
+    {
+      "name": "Retention all products",
+      "category": "Nutra"
+    },
+    {
+      "name": "Effervescents",
+      "category": "Nutra"
+    },
+    {
+      "name": "Flavors",
+      "category": "Nutra"
+    },
+    {
+      "name": "Size",
+      "category": "Nutra"
+    },
+    {
+      "name": "Personal Care Combos",
+      "category": "Nutra"
+    },
+    {
+      "name": "Shampoo",
+      "category": "Hair"
+    },
+    {
+      "name": "Serum",
+      "category": "Skin"
+    },
+    {
+      "name": "eyecare",
+      "category": "Nutra"
+    },
+    {
+      "name": "Shop",
+      "category": "Nutra"
+    },
+    {
+      "name": "r-all-products",
+      "category": "Nutra"
+    },
+    {
+      "name": "Gua Sha",
+      "category": "Nutra"
+    },
+    {
+      "name": "Sustainable Mug",
+      "category": "Nutra"
+    },
+    {
+      "name": "Derma Roller",
+      "category": "Nutra"
+    },
+    {
+      "name": "De-pigmentation Facewash",
+      "category": "Nutra"
+    },
+    {
+      "name": "Exfoliation Toner",
+      "category": "Nutra"
+    },
+    {
+      "name": "2% Alpha Arbutin Serum",
+      "category": "Skin"
+    },
+    {
+      "name": "Moisturizer",
+      "category": "Skin"
+    },
+    {
+      "name": "Pineapple Depigmentation Sunscreen",
+      "category": "Skin"
+    },
+    {
+      "name": "Salicylic Acid Facewash",
+      "category": "Skin"
+    },
+    {
+      "name": "Active Acne Serum",
+      "category": "Skin"
+    },
+    {
+      "name": "Jamun Oil-Balancing Sunscreen",
+      "category": "Skin"
+    },
+    {
+      "name": "Clarifying Toner",
+      "category": "Nutra"
+    },
+    {
+      "name": "Acne Marks Serum",
+      "category": "Skin"
+    },
+    {
+      "name": "10% Vitamin C Serum",
+      "category": "Skin"
+    },
+    {
+      "name": "Guava 24k Gold Serum",
+      "category": "Skin"
+    },
+    {
+      "name": "Vitamin C Facewash",
+      "category": "Skin"
+    },
+    {
+      "name": "Guava Glow Brightening Body Lotion",
+      "category": "Skin"
+    },
+    {
+      "name": "Glow Sunscreen",
+      "category": "Skin"
+    },
+    {
+      "name": "Hydrangea Shampoo",
+      "category": "Hair"
+    },
+    {
+      "name": "Hydrangea Conditioner",
+      "category": "Hair"
+    },
+    {
+      "name": "Rosemary Hair Growth Advanced Serum",
+      "category": "Hair"
+    },
+    {
+      "name": "Black Sesame Hair Powder",
+      "category": "Hair"
+    },
+    {
+      "name": "Black Sesame Serum",
+      "category": "Skin"
+    },
+    {
+      "name": "Black Sesame Anti-Greying Hair Mask",
+      "category": "Hair"
+    },
+    {
+      "name": "Avocado Ceramide Moisture Rush Juicy Cleanser",
+      "category": "Skin"
+    },
+    {
+      "name": "Avocado Ceramide Moisture Rush Luxury Body Butter",
+      "category": "Skin"
+    },
+    {
+      "name": "AHA + BHA Peeling Potion",
+      "category": "Nutra"
+    },
+    {
+      "name": "Pomegranate Body Lotion",
+      "category": "Skin"
+    },
+    {
+      "name": "Overnight Repair Serum",
+      "category": "Skin"
+    },
+    {
+      "name": "Retinol Cream",
+      "category": "Skin"
+    },
+    {
+      "name": "Under Eye Patches | 28 Patches",
+      "category": "Skin"
+    },
+    {
+      "name": "Watermelon Dual Sunscreen",
+      "category": "Skin"
+    },
+    {
+      "name": "Watermelon Tint Twist Colour Adapting Sunscreen",
+      "category": "Skin"
+    },
+    {
+      "name": "Rice Water & Sakura",
+      "category": "Nutra"
+    },
+    {
+      "name": "Neem Anti-Dandruff Advanced Hair Serum",
+      "category": "Hair"
+    },
+    {
+      "name": "Neem Anti-Dandruff Advanced Hair Shampoo",
+      "category": "Hair"
+    },
+    {
+      "name": "Peaches & Lemon Detan Scrub",
+      "category": "Nutra"
+    },
+    {
+      "name": "Peaches & Lemon Detan Duo",
+      "category": "Nutra"
+    },
+    {
+      "name": "Peaches & Lemon Body Lotion",
+      "category": "Nutra"
+    },
+    {
+      "name": "Flaxseed Shampoo",
+      "category": "Hair"
+    },
+    {
+      "name": "Flaxseed Conditoner",
+      "category": "Nutra"
+    },
+    {
+      "name": "Flaxseed Mask",
+      "category": "Nutra"
+    },
+    {
+      "name": "Pumpkin Cleanser",
+      "category": "Skin"
+    },
+    {
+      "name": "Pumpkin Face Serum",
+      "category": "Skin"
+    },
+    {
+      "name": "All-In-One Daily Care Gift For Kids",
+      "category": "Nutra"
+    },
+    {
+      "name": "Bubble Splash Nourishing Body Wash",
+      "category": "Nutra"
+    },
+    {
+      "name": "Happy Hair Gentle Shampoo",
+      "category": "Hair"
+    },
+    {
+      "name": "Cloud Soft Moisturizing Body Lotion",
+      "category": "Nutra"
+    },
+    {
+      "name": "Playful Bath Care Box",
+      "category": "Nutra"
+    },
+    {
+      "name": "Happy Skin Moisturizing Bathing Bar",
+      "category": "Skin"
+    },
+    {
+      "name": "ImmunoFizz Effervescent",
+      "category": "Nutra"
+    },
+    {
+      "name": "Grow Buddy Chocolaty Powermix | 7-12 Years",
+      "category": "Nutra"
+    },
+    {
+      "name": "Jamun Active Acne Range",
+      "category": "Skin"
+    }
   ]
 }

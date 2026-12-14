@@ -3,6 +3,7 @@ import { getServerSession } from "@/lib/auth/session";
 import { mutateState } from "@/lib/store/unified-store";
 import { deliverFinalVideo } from "@/lib/workflow/video-delivery";
 import { archiveApprovedFinalVideo } from "@/lib/video/drive-archive";
+import { scheduleSheetSync } from "@/lib/sheets/sync";
 
 export async function POST(request, context) {
   try {
@@ -40,6 +41,7 @@ export async function POST(request, context) {
       return tasks[index];
     }, user.name);
 
+    scheduleSheetSync(result);
     return NextResponse.json({ task: result });
   } catch (error) {
     return NextResponse.json(
