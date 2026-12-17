@@ -12,29 +12,33 @@
  * --update-roles is passed. Invite emails go out through the Gmail API
  * credentials in .env (GMAIL_CLIENT_ID / _SECRET / _REFRESH_TOKEN / _SENDER_EMAIL).
  */
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
 
 const TEAM = [
-  { name: "Himani", email: "himani@plixlife.com", team: "content" },
-  { name: "Zoha", email: "zoha@plixlife.com", team: "content" },
-  { name: "Tanmay", email: "tanmay@plixlife.com", team: "content" },
-  { name: "Amit", email: "amit@plixlife.com", team: "content" },
-  { name: "Aman", email: "aman@plixlife.com", team: "edit" },
-  { name: "Pranav", email: "pranav@plixlife.com", team: "edit" },
-  { name: "Sahil", email: "sahil@plixlife.com", team: "edit" },
-  { name: "Atharva", email: "atharva@plixlife.com", team: "edit" },
-  { name: "Omkar", email: "omkar@plixlife.com", team: "edit" },
-  { name: "Piyush", email: "piyush@plixlife.com", team: "edit" },
-  { name: "Paras", email: "paras@plixlife.com", team: "edit" },
-  { name: "Hannan", email: "hannan@plixlife.com", team: "edit" },
-  { name: "Chirag", email: "chirag@plixlife.com", team: "edit" },
-  { name: "Yogesh", email: "yogesh@plixlife.com", team: "edit", isTeamLead: true },
-  { name: "Vihang", email: "vihang@plixlife.com", team: "edit", isTeamLead: true },
-  { name: "Pratik", email: "pratik@plixlife.com", team: "edit", isTeamLead: true },
+  // Brand
+  { name: "Vaishali Vakharia", email: "vaishali.vakharia@plixlife.com", team: "brand" },
+  // Performance
+  { name: "Ankit Singh", email: "ankit.singh@plixlife.com", team: "performance" },
+  { name: "Amaan Mukati", email: "amaan.mukati@plixlife.com", team: "performance" },
+  { name: "Shishir Shetty", email: "shishir.shetty@plixlife.com", team: "performance" },
+  // Content writers (category routing lives in lib/workflow/constants.js)
+  { name: "Tanmay Dhodapkar", email: "tanmay.dhodapkar@plixlife.com", team: "content" }, // Nutra
+  { name: "Himani Tyagi", email: "himani.tyagi@plixlife.com", team: "content" }, // Joyun
+  { name: "Amit Chauhan", email: "amit.chauhan@plixlife.com", team: "content" }, // Skin
+  { name: "Zoha Zaidi", email: "zoha.zaidi@plixlife.com", team: "content" }, // Hair
+  // Edit: all video managers
   { name: "Pritam", email: "pritam@plixlife.com", team: "edit", isTeamLead: true },
-  { name: "Yashasvi", email: "yashasvi@plixlife.com", team: "administrator" },
-  { name: "Sanjeet", email: "sanjeet@plixlife.com", team: "brand" },
-  { name: "Performance Team", email: "perf@plixlife.com", team: "performance" },
+  { name: "Pratik Ughade", email: "pratik.ughade@plixlife.com", team: "edit", isTeamLead: true },
+  { name: "Yogesh Shinde", email: "yogesh.shinde@plixlife.com", team: "edit", isTeamLead: true },
+  { name: "Vihang Turbhekar", email: "vihang.turbhekar@plixlife.com", team: "edit", isTeamLead: true },
+  // Operations admin
+  { name: "Aditya Ghag", email: "aditya.ghag@plixlife.com", team: "administrator" },
+  { name: "Preetham Srinivas", email: "preetham.srinivas@plixlife.com", team: "administrator" },
+  { name: "Yashasvi Krishna", email: "yashasvi.krishna@plixlife.com", team: "administrator" },
+  { name: "Soham Patil", email: "soham.patil@plixlife.com", team: "administrator" },
 ];
 
 const TEAM_LABELS = {
@@ -140,10 +144,40 @@ async function provision() {
 
 // ------------------------------------------------------------------ invites --
 
+// Service account with Workspace domain-wide delegation (gmail.send), sending
+// as GOOGLE_DELEGATED_USER. Same credentials the app uses for notifications.
+async function serviceAccountGmailToken() {
+  const sender = process.env.GOOGLE_DELEGATED_USER;
+  if (!sender) return null;
+  const inline = process.env.GOOGLE_SERVICE_ACCOUNT_JSON?.trim();
+  const file = process.env.GOOGLE_SERVICE_ACCOUNT_FILE || path.join(process.cwd(), "credentials", "google-service-account.json");
+  const sa = inline ? JSON.parse(inline) : fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
+  if (!sa?.client_email || !sa?.private_key) return null;
+  const now = Math.floor(Date.now() / 1000);
+  const b64 = (v) => Buffer.from(JSON.stringify(v)).toString("base64url");
+  const input = `${b64({ alg: "RS256", typ: "JWT" })}.${b64({
+    iss: sa.client_email, sub: sender, scope: "https://www.googleapis.com/auth/gmail.send",
+    aud: "https://oauth2.googleapis.com/token", iat: now, exp: now + 3600,
+  })}`;
+  const signature = crypto.createSign("RSA-SHA256").update(input).sign(sa.private_key.replace(/\\n/g, "\n"), "base64url");
+  const response = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: `${input}.${signature}` }),
+  });
+  const body = await response.json();
+  if (!response.ok) {
+    throw new Error(`Gmail via service account failed (${body.error}): ${body.error_description}. A Workspace admin must allow the service account's client ID the gmail.send scope under Domain-wide delegation.`);
+  }
+  process.env.GMAIL_SENDER_EMAIL ||= sender;
+  return body.access_token;
+}
+
 async function gmailAccessToken() {
   const { GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN } = process.env;
   if (!GMAIL_CLIENT_ID || !GMAIL_CLIENT_SECRET || !GMAIL_REFRESH_TOKEN) {
-    throw new Error("Set GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET and GMAIL_REFRESH_TOKEN to send invites.");
+    const token = await serviceAccountGmailToken();
+    if (token) return token;
+    throw new Error("Set GOOGLE_DELEGATED_USER (service account with domain-wide delegation) or GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET / GMAIL_REFRESH_TOKEN to send invites.");
   }
   const response = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
@@ -165,7 +199,7 @@ async function sendInvite(accessToken, member, link) {
   const html = `<p>Hi ${member.name},</p>
 <p>Your Plix Ops account is ready. Open the link below to choose your password and sign in:</p>
 <p><a href="${link}">Set my Plix Ops password</a></p>
-<p>The link works once and expires in 24 hours. If it has expired, ask an admin for a new one.</p>`;
+<p>The link works once. If it has expired or already been used, ask an admin to send you a new one.</p>`;
   const mime = [
     `From: Plix Ops <${sender}>`,
     `To: ${member.email}`,
