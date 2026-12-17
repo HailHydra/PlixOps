@@ -36,3 +36,5 @@ pnpm-debug.log*
 # Operating system files
 .DS_Store
 Thumbs.db
+# Security scan output (may contain local secrets)
+/strix_runs/

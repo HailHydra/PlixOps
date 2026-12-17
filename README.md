@@ -49,6 +49,22 @@ End-to-end tests (Selenium, needs Chrome): `npm run test:e2e` and `npm run test:
 
 ---
 
+## ☁️ Deploying to Cloudflare Workers
+
+The app runs on Cloudflare Workers through [OpenNext](https://opennext.js.org/cloudflare). Config: `wrangler.jsonc`, `open-next.config.ts`, and `worker.js` (app + daily Cron Trigger for video-archive maintenance).
+
+```bash
+npx wrangler login                                   # once per machine
+npm run preview                                      # build + run in the real Workers runtime on :8787 (reads secrets from .dev.vars)
+npm run deploy                                       # build + deploy
+node --env-file=.env scripts/cf-secrets.mjs --apply  # upload secrets from .env (dry run without --apply)
+npx wrangler tail                                    # live logs
+```
+
+- `npm run cf:build` sets local `.env*` files aside while building, because OpenNext would otherwise copy their values into the Worker bundle. Production secrets live only in `wrangler secret`.
+- `R2_BUCKET` is a plain variable in `wrangler.jsonc`.
+- After the first deploy, set `NEXT_PUBLIC_APP_URL` to the live URL (in `.env`, then re-run `cf-secrets.mjs --apply`), and add that URL to the R2 bucket CORS rule and to Supabase → Auth → URL configuration.
+
 ## 📂 Project Structure
 
 ```text
@@ -57,14 +73,14 @@ app/
     auth/            # login, logout, signup, password change (Supabase Auth)
     tasks/           # task listing, brief creation, and per-task handoff actions
     approvals/[id]/  # Brand script & video review decisions
-    events/          # SSE stream for dashboard updates (admin/events for Master Admin)
+    events/          # SSE stream for dashboard updates
     integrations/    # Google Drive OAuth
     maintenance/     # video archive retention job
     notifications/   # in-app, email and SMS notifications
     products/        # Plix product catalog
     health/          # health check
   login/  profile/  page.js
-components/          # UnifiedDashboard, MasterAdminDashboard, PersonalSpace, ProfileClient, FinalVideoForm
+components/          # UnifiedDashboard, PersonalSpace, ProfileClient, FinalVideoForm
 lib/
   auth/              # Supabase session, team directory, route guards
   supabase/          # admin client + workspace lookup
@@ -76,7 +92,6 @@ lib/
   catalog/           # Plix product catalog scraper
 data/                # product catalog
 scripts/             # team provisioning
-public/content-studio/  # legacy static Content Studio, embedded in Master Admin
 supabase/migrations/ # PostgreSQL schema & RLS
 docs/design/         # design previews
 tests/selenium/      # end-to-end suites

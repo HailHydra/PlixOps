@@ -8,7 +8,11 @@
     "build": "next build",
     "start": "next start --port 4500",
     "test:e2e": "node --test tests/selenium/functional.test.mjs",
-    "test:e2e:video": "node --test tests/selenium/video-and-handoff.test.mjs"
+    "test:e2e:video": "node --test tests/selenium/video-and-handoff.test.mjs",
+    "test:e2e:global": "node --test tests/selenium/global-video.test.mjs",
+    "cf:build": "node scripts/cf-build.mjs",
+    "preview": "npm run cf:build && opennextjs-cloudflare preview",
+    "deploy": "npm run cf:build && opennextjs-cloudflare deploy"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",
@@ -21,6 +25,12 @@
     "zod": "^3.24.2"
   },
   "devDependencies": {
-    "selenium-webdriver": "^4.51.0"
+    "@opennextjs/cloudflare": "1.21.0",
+    "selenium-webdriver": "^4.51.0",
+    "wrangler": "4.173.1"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "workerd@1.20261208.1": true
   }
 }

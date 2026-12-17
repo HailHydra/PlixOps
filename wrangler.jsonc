@@ -1,0 +1,39 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "plix-ops",
+  // worker.js wraps the OpenNext build output and adds the daily Cron Trigger.
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    {
+      // Self-reference used by OpenNext; must match "name" above.
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "plix-ops"
+    }
+  ],
+  // Custom domain: on deploy Cloudflare creates the DNS record and HTTPS
+  // certificate in the plixlife.com zone. Enable once the Worker is deployed in
+  // the Cloudflare account that owns plixlife.com (it is not in ai@plixlife.com's).
+  // "routes": [
+  //   { "pattern": "ops.plixlife.com", "custom_domain": true }
+  // ],
+  // Keep the *.workers.dev URL as a fallback while the domain is being set up.
+  "workers_dev": true,
+  "observability": {
+    "enabled": true
+  },
+  "triggers": {
+    // Daily 02:00 IST (20:30 UTC): Drive archive retries + 15-day R2 cleanup.
+    "crons": ["30 20 * * *"]
+  },
+  // Non-secret settings. Secrets (Supabase, R2, Google, Gmail, SMS keys) are set
+  // with `npx wrangler secret put NAME`; see README "Deploying to Cloudflare".
+  "vars": {
+    "R2_BUCKET": "plix-review-videos"
+  }
+}

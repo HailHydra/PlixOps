@@ -13,6 +13,11 @@ const nextConfig = {
       ignore: [/\/api\/integrations\/google-drive\/callback/],
     },
   },
+  // Never copy local secrets into the server bundle (the code mentions these
+  // paths for local-dev fallbacks, which makes file tracing pick them up).
+  outputFileTracingExcludes: {
+    "/*": ["./credentials/**/*", "./.env*", "./.dev.vars", "./strix_runs/**/*"],
+  },
   experimental: {
     agentUpgrade: "security",
   },
